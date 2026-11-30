@@ -22,6 +22,8 @@ ChartJS.register(
     ChartDataLabels
 );
 
+const emit = defineEmits(['update:incluirLocalidadesSinMonto', 'update:incluirAreasSinMonto'])
+
 ChartJS.defaults.font.family = 'Figtree, sans-serif';
 
 const colorGuinda = getComputedStyle(document.documentElement)
@@ -95,6 +97,7 @@ const props = defineProps({
     onMounted(() => {
         capaPromedioEntregado.value = false
         incluirLocalidadesSinMonto.value = props.kpisRecursosPublicos.incluir_localidades_sin_monto
+        incluirAreasSinMonto.value = props.kpisRecursosPublicos.incluir_areas_sin_monto
         setTimeout(() => {
             isMounted.value = true;
         }, 50);
@@ -259,6 +262,11 @@ const props = defineProps({
 
     const chartPlugins = [emptyChartPlugin]
 
+    const sinMontoTotal = () => {
+        const monto = Number(props.kpisRecursosPublicos?.monto_total);
+        return !Number.isFinite(monto) || monto <= 0;
+    };
+
 // Opciones de la gráfica convertidas a computed para manejar dinámicamente las anotaciones
 const chartOptions = computed(() => {
     let options = {
@@ -298,6 +306,9 @@ const chartOptions = computed(() => {
                 },
             },
             tooltip: {
+                enabled: function() {
+                    return !sinMontoTotal();
+                },
                 mode: 'index',
                 intersect: false,
                 boxBorderWidth: 0,
@@ -309,7 +320,7 @@ const chartOptions = computed(() => {
                 cornerRadius: 8,
                 callbacks: {
                     title: function(context) {
-                        if (!context.length) return '';
+                        if (!context.length || sinMontoTotal()) return '';
                         const index = context[0].dataIndex;
                         return props.rawDataFromBackend?.[index]?.mes_corto ?? '';
                     },
@@ -328,6 +339,7 @@ const chartOptions = computed(() => {
                     },
 
                     label: function(context) {
+                        if (sinMontoTotal()) return '';
                         const value = Number(context.raw) || 0;
 
                         return ` ${context.dataset.label}: $${value.toLocaleString('es-MX', {
@@ -337,7 +349,7 @@ const chartOptions = computed(() => {
                     },
 
                     afterBody: function(context) {
-                        if (!context.length) return '';
+                        if (!context.length || sinMontoTotal()) return '';
 
                         const index = context[0].dataIndex;
                         const registro = props.rawDataFromBackend?.[index] ?? {};
@@ -1329,43 +1341,45 @@ const mostrarSolicitudesMontoMinimo = ref(false);
     }
 
     const incluirLocalidadesSinMonto = ref(false)
+    
 
-    const cambiarSwitchLocalidades = () => {
-     // Recuperar los parámetros actuales de la URL
-        const parametrosActuales = Object.fromEntries(
-            new URLSearchParams(window.location.search)
-        );
+    const cambiarSwitchLocalidades = (nuevoValor) => {
+        emit('update:incluirLocalidadesSinMonto', nuevoValor);
 
-        // Agregar o actualizar el criterio de ordenamiento
-        parametrosActuales.incluirLocalidadesSinMonto = incluirLocalidadesSinMonto.value;
+        // Si este switch debe disparar la consulta por sí solo cuando no depende del padre:
+        // const parametrosActuales = Object.fromEntries(
+        //     new URLSearchParams(window.location.search)
+        // );
+        // parametrosActuales.incluirLocalidadesSinMonto = Boolean(nuevoValor);
 
-        // Volver a ejecutar la consulta
-        router.get(route('estadisticas'), parametrosActuales, {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
+        // router.get(route('estadisticas'), parametrosActuales, {
+        //     preserveState: true,
+        //     preserveScroll: true,
+        //     replace: true,
+        // });
     };
+  
 
     const incluirAreasSinMonto = ref(false)
 
-    const cambiarSwitchAreas = () => {
-     // Recuperar los parámetros actuales de la URL
-        const parametrosActuales = Object.fromEntries(
-            new URLSearchParams(window.location.search)
-        );
+    const cambiarSwitchAreas = (nuevoValor) => {
+        emit('update:incluirAreasSinMonto', nuevoValor);
 
-        // Agregar o actualizar el criterio de ordenamiento
-        parametrosActuales.incluirAreasSinMonto = incluirAreasSinMonto.value;
+        // // Recuperar los parámetros actuales de la URL
+        // const parametrosActuales = Object.fromEntries(
+        //     new URLSearchParams(window.location.search)
+        // );
 
-        // Volver a ejecutar la consulta
-        router.get(route('estadisticas'), parametrosActuales, {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
+        // // Agregar o actualizar el criterio de ordenamiento
+        // parametrosActuales.incluirAreasSinMonto = incluirAreasSinMonto.value;
+
+        // // Volver a ejecutar la consulta
+        // router.get(route('estadisticas'), parametrosActuales, {
+        //     preserveState: true,
+        //     preserveScroll: true,
+        //     replace: true,
+        // });
     };
-
 </script>
 
 <template>
@@ -1716,7 +1730,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                     </div>
 
                     <button
-                        v-if="kpisRecursosPublicos.total_solicitudes > 0"
+                        v-if="kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.monto_total > 0"
                         type="button"
                         @click="mostrarSolicitudesMontoMaximo = !mostrarSolicitudesMontoMaximo"
                         class="w-full text-[11px] text-gray-500 dark:text-gray-400 mt-2 px-2.5 py-1.5 rounded-2xl
@@ -1731,7 +1745,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             {{ kpisRecursosPublicos.monto_maximo?.length }}
                             {{ kpisRecursosPublicos.monto_maximo?.length === 1 ? 'solicitud' : 'solicitudes' }}
                         </span>
-
+ 
                         <!-- Contenedor de la flecha con indicador visual -->
                         <span class="flex items-center gap-1 text-xs font-semibold text-color1-600 dark:text-emerald-400">
                             <span class="text-[10px] hidden sm:inline">
@@ -1748,7 +1762,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                         </span>
                     </button>
                     <!-- Desglose de solicitudes -->
-                    <Transition name="cambio-info" mode="out-in">
+                    <Transition v-if="kpisRecursosPublicos.monto_total > 0" name="cambio-info" mode="out-in">
                         <!-- 1. Mostrar solicitudes -->
                         <div v-if="mostrarSolicitudesMontoMaximo"
                             key="solicitudes"
@@ -1861,6 +1875,26 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             </span>
                         </div>
                     </Transition>
+                    <div class="mt-5" v-else>
+                        <span
+                            style="line-height: 1.25em;"
+                            class="inline-flex items-center gap-1 text-[10px] font-medium italic text-gray-600 dark:text-gray-300 tracking-tight">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                class="w-3 h-3 shrink-0 not-italic text-gray-400 dark:text-gray-500">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 16v-4" />
+                                <path d="M12 8h.01" />
+                            </svg>
+                            <span>Sin registros con monto máximo para mostrar</span>
+                        </span>
+                    </div>
                 </div>
                 <!-- MONTO MÍNIMO -->
                 <div class="rounded-lg bg-gray-100 dark:bg-amber-950/20 py-3 px-5 min-w-0 min-h-[176px] flex flex-col">
@@ -1883,7 +1917,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             : '—' }}
                     </div>
                     <button
-                        v-if="kpisRecursosPublicos.total_solicitudes > 0"
+                        v-if="kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.monto_total > 0"
                         type="button"
                         @click="mostrarSolicitudesMontoMinimo = !mostrarSolicitudesMontoMinimo"
                         class="w-full text-[11px] text-gray-500 dark:text-gray-400 mt-2 px-2.5 py-1.5 rounded-2xl
@@ -1912,8 +1946,8 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             </svg>
                         </span>
                     </button>
-                    <Transition name="cambio-info" mode="out-in">
-                        <div v-if="mostrarSolicitudesMontoMinimo" class="border-t border-gray-200/70 dark:border-emerald-900/50 mt-2.5 pt-2.5">
+                    <Transition v-if="kpisRecursosPublicos.monto_total > 0" name="cambio-info" mode="out-in">
+                        <div v-if="mostrarSolicitudesMontoMinimo" class="border-t border-gray-200/70 mt-2.5 pt-2.5">
                             <!-- Si hay una o varias solicitudes -->
                             <div v-if="kpisRecursosPublicos.monto_minimo?.length > 0" class="flex flex-wrap pl-0.5 pb-0.5 items-center gap-1.5 max-h-20 overflow-y-auto">
                                 <el-tooltip 
@@ -2017,6 +2051,26 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             </span>
                         </div>
                     </Transition>
+                    <div class="mt-5" v-else>
+                        <span
+                            style="line-height: 1.25em;"
+                            class="inline-flex items-center gap-1 text-[10px] font-medium italic text-gray-600 dark:text-gray-300 tracking-tight">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                class="w-3 h-3 shrink-0 not-italic text-gray-400 dark:text-gray-500">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 16v-4" />
+                                <path d="M12 8h.01" />
+                            </svg>
+                            <span>Sin registros con monto mínimo para mostrar</span>
+                        </span>
+                    </div>
                 </div> 
             </div>
         </div>
@@ -2236,7 +2290,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                     <Chart type="bar" :data="chartData" :options="chartOptions" :plugins="chartPlugins" />
                 </div>
             </div>
-            <div v-if="kpisRecursosPublicos.total_solicitudes != 0" class="bg-white py-4 px-5 border-l
+            <div v-if="kpisRecursosPublicos.total_solicitudes != 0 && kpisRecursosPublicos.monto_total > 0" class="bg-white py-4 px-5 border-l
                 border-gray-200">
                 <div class="flex flex-col gap-3">
                     <div class="flex items-center gap-3">
@@ -2452,7 +2506,6 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                             <path d="m3 16 9 5 9-5" />
                         </svg>
                     </div>
-
                     <div class="min-w-0">
                         <p class="text-[11px] font-bold uppercase tracking-wider
                                 text-gray-700 dark:text-gray-200">
@@ -2463,7 +2516,6 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                         </p>
                     </div>
                 </div>
-
                 <div class="flex flex-1 flex-col rounded-xl border border-dashed border-gray-200
                             bg-gray-50/80 p-4 text-center justify-center
                             dark:border-gray-700 dark:bg-gray-800/50">
@@ -2485,9 +2537,14 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                         Capas no disponibles
                     </p>
 
-                    <p class="mt-1.5 text-[11px] leading-relaxed
+                    <p v-if="kpisRecursosPublicos.total_solicitudes === 0" class="mt-1.5 text-[11px] leading-relaxed
                             text-gray-500 dark:text-gray-400">
                         Se habilitarán cuando existan registros de solicitudes en el periodo seleccionado.
+                    </p>
+
+                     <p v-if="kpisRecursosPublicos.monto_total === 0" class="mt-1.5 text-[11px] leading-relaxed
+                            text-gray-500 dark:text-gray-400">
+                        Se habilitarán cuando existan registros con montos en el periodo seleccionado.
                     </p>
                 </div>
             </div>
@@ -2893,7 +2950,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                 </p>
             </div>
             <div class="flex items-center flex-wrap gap-2">
-                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-color1-50 text-color1-800 dark:bg-color1-900/60 dark:text-color1-300">
+                <span v-if="props.rawDataLocalidades?.length > 0" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-color1-50 text-color1-800 dark:bg-color1-900/60 dark:text-color1-300">
                     {{ props.rawDataLocalidades?.length || 0 }}
                     {{ props.rawDataLocalidades?.length === 1 ? 'registro' : 'registros' }}
                 </span>
@@ -2973,10 +3030,10 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                 </span>
 
                 <!-- Switch para incluir localidades sin monto -->
-                <div class="flex items-center gap-2 pt-0.5">
+                <div v-if="kpisRecursosPublicos.total_solicitudes > 0" class="flex items-center gap-2 pt-0.5">
                     <el-switch
                         v-model="incluirLocalidadesSinMonto"
-                        @click="cambiarSwitchLocalidades"
+                        @change="cambiarSwitchLocalidades"
                         size="small"/>
                     <span
                         class="text-[11px] font-medium text-gray-500 dark:text-gray-300 select-none">
@@ -3027,7 +3084,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
 
         <div class="w-full h-full flex flex-col min-h-0">
             <div
-                v-if="hasDataLocalidades"
+                v-if="hasDataLocalidades || (kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.incluir_localidades_sin_monto)"
                 class="relative w-full min-h-0"
                 :class="props.rawDataLocalidades?.length <= 10 ? 'h-[200px]' : 'h-full'">
                 <Chart
@@ -3037,8 +3094,11 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                     class="w-full h-full"/>
             </div>
             <div v-else class="h-full border border-dashed border-gray-200 dark:border-gray-700 rounded-xl flex flex-col items-center justify-center p-6 text-center w-full">
-                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                <span v-if="kpisRecursosPublicos.total_solicitudes === 0" class="text-xs font-medium text-gray-500 dark:text-gray-400">
                     Sin registros de localidades en este periodo.
+                </span>
+                 <span v-if="kpisRecursosPublicos.monto_total === 0  && kpisRecursosPublicos.total_solicitudes > 0" class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    Sin registros de montos para las localidades en este periodo.
                 </span>
             </div>
         </div>
@@ -3131,10 +3191,10 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                     </span>
 
                     <!-- Switch para incluir localidades sin monto -->
-                    <div class="flex items-center gap-2 pt-0.5">
+                    <div v-if="kpisRecursosPublicos.total_solicitudes > 0" class="flex items-center gap-2 pt-0.5">
                         <el-switch
                             v-model="incluirAreasSinMonto"
-                            @click="cambiarSwitchAreas"
+                            @change="cambiarSwitchAreas"
                             size="small"/>
                         <span
                             class="text-[11px] font-medium text-gray-500 dark:text-gray-300 select-none">
@@ -3142,7 +3202,6 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                         </span>
                     </div>
                 </div>
-
                 <div v-if="props.rawDataAreas?.length" class="space-y-1 w-full min-w-0 sm:w-[220px] sm:shrink-0">
                     <label class="block pl-1 text-[9px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                         Ordenar por
@@ -3182,12 +3241,15 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                 </div>
             </div>
             <div class="w-full h-full flex flex-col justify-center min-h-0">
-                <div v-if="hasDataAreas" class="relative w-full flex-1 min-h-0">
+                <div v-if="hasDataAreas || (kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.incluir_areas_sin_monto)" class="relative w-full flex-1 min-h-0">
                     <Chart type="bar" :data="chartDataAreas" :options="obtenerChartOptions('areas')" class="w-full h-full" />
                 </div>
                 <div v-else class="h-full border border-dashed border-gray-200 dark:border-gray-700 rounded-xl flex flex-col items-center justify-center p-6 text-center w-full">
-                    <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    <span v-if="kpisRecursosPublicos.total_solicitudes === 0" class="text-xs font-medium text-gray-500 dark:text-gray-400">
                         Sin registros de áreas en este periodo.
+                    </span>
+                    <span v-if="kpisRecursosPublicos.monto_total === 0 && kpisRecursosPublicos.total_solicitudes > 0" class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                        Sin registros de montos para las áreas en este periodo.
                     </span>
                 </div>
             </div>
@@ -3275,12 +3337,12 @@ const mostrarSolicitudesMontoMinimo = ref(false);
             <div class="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 sm:items-end w-full min-w-0 pb-2 mb-2 md:pb-0">
                 <div class="min-w-0">
                     <span class="text-[11px] text-gray-400 italic">
-                        {{ subtituloParametros }}
+                        {{ subtituloParametros }} 
                     </span>
                 </div>
             </div>
             <div class="w-full flex-1 flex flex-col justify-center min-h-0">                    
-                <div v-if="isMounted && hasDataEstatus" class="relative w-full h-full min-h-0">
+                <div v-if="isMounted && hasDataEstatus && kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.monto_total" class="relative w-full h-full min-h-0">
                     <div class="absolute inset-0">
                         <Chart type="bar" :data="chartDataEstatus" :options="chartOptionsEstatus" class="w-full h-full" />
                     </div>
@@ -3295,7 +3357,7 @@ const mostrarSolicitudesMontoMinimo = ref(false);
                     </span>
                 </div>
             </div>
-            <div v-if="isMounted && hasDataEstatus" class="mt-3 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+            <div v-if="isMounted && hasDataEstatus && kpisRecursosPublicos.total_solicitudes > 0 && kpisRecursosPublicos.monto_total" class="mt-3 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="10"></circle>
                     <line x1="12" y1="16" x2="12" y2="12"></line>

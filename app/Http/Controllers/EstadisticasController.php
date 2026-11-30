@@ -50,6 +50,9 @@ class EstadisticasController extends Controller
             } elseif ($currentPeriod == 'gobierno_anio_2') {
                 $fechaInicioQuery = Carbon::parse($inicioOriginal)->addYear()->format('Y-m-d'); // "2025-11-01"
                 $fechaFinQuery = Carbon::parse($finOriginal)->subYears(1)->format('Y-m-d');
+            } elseif ($currentPeriod == 'gobierno_anio_3') {
+                $fechaInicioQuery = Carbon::parse($inicioOriginal)->addYears(2)->format('Y-m-d'); // "2025-11-01"
+                $fechaFinQuery = Carbon::parse($finOriginal)->format('Y-m-d');
             } else if ($currentPeriod == 'anio_anterior') {
                 $anioAnterior = $currentYear - 1; // Ejemplo: 2026 - 1 = 2025
                 $fechaInicioQuery = "{$anioAnterior}-01-01"; // "2025-01-01"
@@ -395,6 +398,8 @@ class EstadisticasController extends Controller
         } else if ($estadisticaSeleccionada == 'recursos_publicos') {
             $tipoApoyoQuery = $request->input('idTipoApoyo');
 
+            // dd($request->all());
+
             $incluirLocalidadesSinMonto = filter_var(
                 $request->input('incluirLocalidadesSinMonto', false),
                 FILTER_VALIDATE_BOOLEAN
@@ -404,7 +409,6 @@ class EstadisticasController extends Controller
                 $request->input('incluirAreasSinMonto', false),
                 FILTER_VALIDATE_BOOLEAN
             );
-
 
             // Aquí conserva todas tus consultas actuales.
             $rawDataFromBackend = Solicitud::query()
@@ -727,7 +731,6 @@ class EstadisticasController extends Controller
                 ->orderBy('estatus_id')
                 ->get();
 
-            // dd($rawDataEstatus);
 
             $totalPersonasAtendidas = Solicitud::query()
                 ->whereBetween('fecha', [$fechaInicioQuery . ' 00:00:00', $fechaFinQuery . ' 23:59:59'])
@@ -880,7 +883,6 @@ class EstadisticasController extends Controller
                 ")
                 ->first();
 
-
             // 5. Estructura que envías a Inertia
             $kpisRecursosPublicos = [
                 'total_ciudadanos_recurrentes' => $totalCiudadanosRecurrentes ?? 0,
@@ -896,8 +898,11 @@ class EstadisticasController extends Controller
                 'monto_minimo' => $solicitudesMontoMinimo,
                 'top_solicitudes' => $topSolicitudes,
                 'distribucion_montos' => $distribucionMontos,
-                'incluir_localidades_sin_monto' => $incluirLocalidadesSinMonto
+                'incluir_localidades_sin_monto' => $incluirLocalidadesSinMonto,
+                'incluir_areas_sin_monto' => $incluirAreasSinMonto,
             ];
+
+            // dd($tipoApoyoQuery);
 
             return inertia('Estadisticas/Index', [
                 'userAuth' => $request->user(),

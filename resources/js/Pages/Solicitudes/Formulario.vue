@@ -148,7 +148,19 @@ import { formatDate } from 'date-fns';
         estatusQuery: String,
         areasQuery: Array,
         sortCriteriaQuery: String,
-        page: Number
+        page: Number,
+        tipoApoyoQuery: {
+            type: [Number, String, null],
+            default: null,
+        },
+        localidadesQuery: {
+            type: [Array, String, Number, null],
+            default: null,
+        },
+        tipoLocalidadQuery: {
+            type: [Number, String, null],
+            default: null,
+        },
     });
 
     // 2. Declaramos las variables reactivas locales del componente
@@ -185,7 +197,7 @@ import { formatDate } from 'date-fns';
         solicitante_localidad: props.solicitud?.solicitante?.localidad?.nombre || 'CONCORDIA',
         solicitante_id_localidad: props.solicitud?.solicitante?.id_localidad || 1,
         solicitante_localidad_beneficiada: props.solicitud?.localidad_beneficiada?.nombre || 'CONCORDIA',
-        solicitante_id_localidad_beneficiada: props.solicitud?.localidad_beneficiada.id || 1,
+        solicitante_id_localidad_beneficiada: props.solicitud?.localidad_beneficiada?.id || 1,
         id_tipo_apoyo: props.solicitud?.id_tipo_apoyo || null,
         id_area: props.solicitud?.id_area || '',
         id_estatus: props.solicitud?.id_estatus || '1', 
@@ -959,7 +971,8 @@ import { formatDate } from 'date-fns';
                 cantidad_aprobada: data.cantidad_aprobada
                 ? String(data.cantidad_aprobada).replace(/,/g, '')
                 : data.cantidad_aprobada,
-                searchQuery: props.searchQuery || null,
+                // searchQuery: props.searchQuery || null,
+                searchQuery: searchQueryConfirmado.value || '',
                 fechaIngresoInicioQuery: props.fechaIngresoInicioQuery || null,
                 fechaIngresoFinQuery: props.fechaIngresoFinQuery || null,
                 paginaActual: paginaActual,
@@ -1057,6 +1070,8 @@ import { formatDate } from 'date-fns';
     // Validación centralizada que revisa ambos objetos
     const camposFaltantes = computed(() => {
         let faltantes = [];
+
+        if (!form.id_area) faltantes.push('Área Destino')
         
         // Validaciones del solicitante (viven en formBusquedaSolicitante)
         if (!formBusquedaSolicitante.value.nombre || formBusquedaSolicitante.value.nombre.trim() === '') faltantes.push('Nombre (Solicitante)');
@@ -1462,7 +1477,7 @@ const soloLectura = computed(() => Number(props.solicitud?.id_estatus) === 3);
                         </div>
                         <!-- Área ID (Combo) -->
                         <div class="sm:col-span-4">
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1.5">Área Destino</label>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1.5">Área Destino *</label>
                                 <el-select
                                 v-model="form.id_area"
                                 class="custom-select-gray w-full"
@@ -1482,7 +1497,7 @@ const soloLectura = computed(() => Number(props.solicitud?.id_estatus) === 3);
                                             </span>
                                             <span class="text-xs">{{ area.nombre }}</span>
                                         </div>                            
-                                    </el-option>formatFechaLarga
+                                    </el-option>
                                 </el-select>
                             <div v-if="form.errors.id_area" class="text-red-500 text-xs mt-1">{{ form.errors.id_area }}</div>
                         </div>

@@ -5,10 +5,14 @@
       <TablaSolicitudes
           :solicitudes="props.solicitudes.data"
           :pagination="props.solicitudes"
+          :searchQuery="props.searchQuery"
           :estatusSolicitud="props.estatusSolicitud"
           :fechaIngresoInicioQuery="props.fechaIngresoInicioQuery"
           :fechaIngresoFinQuery="props.fechaIngresoFinQuery"
+          :estatusQuery="props.estatusQuery"
+          :tipoApoyoQuery="props.tipoApoyoQuery"
           :totalesEstatusQuery="props.totalesEstatusQuery"
+          :totalesTipoApoyoQuery="props.totalesTipoApoyoQuery"
           :idRangoFechasIngresoQuery="Number(props.idRangoFechasIngresoQuery)"
           :paraNuevaSolicitud="props.paraNuevaSolicitud"
           :rangoFechasIngresoManual="props.rangoFechasIngresoManual"
@@ -17,7 +21,6 @@
           :areasList="props.areasList"
           :estatusList="props.estatusList"
           :totalSolicitudes="props.totalSolicitudes"
-          :estatusQuery="props.estatusQuery"
           :desdeSideBar="props.desdeSideBar"
           :page="props.page"
       />
@@ -33,6 +36,7 @@ import { onMounted, watch } from 'vue';
 
 const props = defineProps({
   solicitudes: Object, // Datos paginados de las solicitudes
+  searchQuery: String,
   estatusSolicitud: Object,
   localidadesQuery: Object,
   localidadesList: Array,
@@ -40,11 +44,13 @@ const props = defineProps({
   fechaIngresoFinQuery: String,
   idRangoFechasIngresoQuery: Number,
   totalesEstatusQuery: Object,
+  totalesTipoApoyoQuery: Object,
   rangoFechasIngresoManual: Boolean, 
   areasList: Array,
   estatusList: Array,
   totalSolicitudes: Number,
   estatusQuery: String,
+  tipoApoyoQuery: String,
   desdeSideBar: {
       type: Boolean,
       default: false
@@ -63,5 +69,4 @@ const props = defineProps({
   userAuth: { type: Object, required: true }, // Información de usuario autenticado
   periodoActual: { type: Object, required: true }
 });
-
 </script>

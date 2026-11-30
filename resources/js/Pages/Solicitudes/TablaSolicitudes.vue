@@ -72,16 +72,24 @@ input[type="search"]::-webkit-search-cancel-button {
     const searchQueryConfirmado = ref('');
     const estatusQuery =  ref('todas')
     const areasQuery = ref(null)
+    const localidadesQuery = ref(null)
     const sortCriteriaQuery = ref('fecha_asc');  // 'asc' o 'desc'
-
+    const tipoApoyoQuery = ref(null)
+    
     const realizarBusqueda = () => {
+        isLoading.value = true
+
         router.post(
             route('solicitudes'), // O la ruta específica de tu backend, ej: route('tu.ruta.index')
             {
-                searchQuery: searchQuery.value ? searchQuery.value.trim() : null,
+                searchQueryConfirmado: searchQuery.value ? searchQuery.value.trim() : null,
+                searchQuery: searchQueryConfirmado.value,
                 fechaIngresoInicioQuery: rangoFechasIngresoQuery.value?.[0] || null,
                 fechaIngresoFinQuery: rangoFechasIngresoQuery.value?.[1] || null,
                 estatusQuery: estatusQuery.value,
+                tipoApoyoQuery: tipoApoyoQuery.value,
+                localidadesQuery: localidadesQuery.value,
+                tipoLocalidadQuery: tipoLocalidadQuery.value,
                 areasQuery: areasQuery.value,
                 sortCriteriaQuery: sortCriteriaQuery.value,
                 page: 1, // Reiniciar a la página 1
@@ -90,8 +98,45 @@ input[type="search"]::-webkit-search-cancel-button {
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
-            }
+                onSuccess: () => {
+                // Opcional: lógica adicional cuando responde OK
+                },
+                onError: () => {
+                    // Opcional: manejo de errores de validación/servidor
+                },
+                onFinish: () => {
+                    isLoading.value = false;
+                },
+            },
+       
         );
+    };
+
+    let ultimoOrigenBusqueda = null;
+    let horaUltimaBusqueda = 0;
+
+    const ejecutarBusquedaRapida = (event) => {
+        const ahora = Date.now();
+        const origen = event?.type ?? 'manual';
+
+        // Evita el par duplicado 'search' + 'submit' en el mismo envío con Enter
+        if (
+            origen !== ultimoOrigenBusqueda &&
+            ahora - horaUltimaBusqueda < 250
+        ) {
+            ultimoOrigenBusqueda = origen;
+            horaUltimaBusqueda = ahora;
+            return;
+        }
+
+        ultimoOrigenBusqueda = origen;
+        horaUltimaBusqueda = ahora;
+
+        estatusQuery.value = 'todas';
+        tipoApoyoQuery.value = null
+        tipoApoyoSeleccionado.value = tipoApoyoQuery.value;
+        searchQueryConfirmado.value = searchQuery.value ? searchQuery.value.trim() : null;
+        realizarBusqueda();
     };
 
     const props = defineProps({
@@ -100,6 +145,7 @@ input[type="search"]::-webkit-search-cancel-button {
         pagination: Object,
         localidadesList: Array,
         localidadesQuery: Array,
+        tipoLocalidadQuery: String,
         fechaIngresoInicioQuery: String,
         fechaIngresoFinQuery: String,
         fechaAceptacionInicioQuery: String,
@@ -108,7 +154,9 @@ input[type="search"]::-webkit-search-cancel-button {
         idRangoFechasAceptacionQuery: Number,
         rangoFechasIngresoManual: Boolean,
         estatusQuery: String,
+        tipoApoyoQuery: String,
         totalesEstatusQuery: Object,
+        totalesTipoApoyoQuery: Object,
         areasList: Array,
         estatusList: Array,
         totalSolicitudes: Number,
@@ -159,6 +207,7 @@ input[type="search"]::-webkit-search-cancel-button {
 
     const abreModalEditarSolicitud = async (solicitud) => {
         solicitudSeleccionada.value = solicitud;
+        searchQuery.value = searchQueryConfirmado.value || '';
         if (solicitud.id_estatus === 3)
         {
             soloLectura.value = true
@@ -173,13 +222,22 @@ input[type="search"]::-webkit-search-cancel-button {
 
     // Función para iniciar el temporizador.
     const iniciarIntervalo = () => {
-        if (!intervalo.value) { // Solo si no está ya iniciado
+        if (!intervalo.value) {
             intervalo.value = setInterval(() => {
-            fetchSolicitudes(false, true);
+                if (
+                    showModal.value ||
+                    dropdownVisible.value !== null ||
+                    isLoading.value ||
+                    window.__solicitudesPolling
+                ) {
+                    return;
+                }
+
+                fetchSolicitudes(false, true);
             }, intervaloMs);
         }
     };
-
+    
     // Función para limpiar/detener el intervalo
     const detenerIntervalo = () => {
         if (intervalo.value) {
@@ -199,6 +257,36 @@ input[type="search"]::-webkit-search-cancel-button {
         }
     });
 
+    watch(
+        () => props.tipoApoyoQuery,
+        (nuevoTipoApoyo) => {
+            const valorNormalizado = nuevoTipoApoyo ?? null;
+            if (tipoApoyoQuery.value !== valorNormalizado) {
+                tipoApoyoQuery.value = valorNormalizado;
+                tipoApoyoSeleccionado.value = tipoApoyoQuery.value
+            }
+        }
+    );
+    
+    const seleccionarEstatus = (nuevoEstatus) => {
+        if (nuevoEstatus === 'todas' && props.totalesEstatusQuery?.todas === 0) {
+            return;
+        }
+
+        estatusQuery.value = nuevoEstatus;
+        realizarBusqueda();
+    };
+
+    watch(
+        () => props.estatusQuery,
+        (nuevoEstatus) => {
+            const valorNormalizado = nuevoEstatus ?? 'todas';
+            if (estatusQuery.value !== valorNormalizado) {
+                estatusQuery.value = valorNormalizado;
+            }
+        }
+    );
+
     onMounted(() => {
         fechaIngresoInicioQuery.value = props.fechaIngresoInicioQuery
         fechaIngresoFinQuery.value = props.fechaIngresoFinQuery
@@ -206,6 +294,7 @@ input[type="search"]::-webkit-search-cancel-button {
         rangoFechasIngresoManual.value = props.rangoFechasIngresoManual
 
         estatusQuery.value = props.estatusQuery ?? 'todas'
+        tipoApoyoQuery.value = props.tipoApoyoQuery ?? null
 
         rangoFechasIngresoQuery.value = [
             props.fechaIngresoInicioQuery,
@@ -261,7 +350,7 @@ input[type="search"]::-webkit-search-cancel-button {
         urlParams.set('rangoFechasAceptacionManual', rangoFechasAceptacionManual.value)
 
         urlParams.set('estatusQuery', estatusQuery.value)
-
+        urlParams.set('tipoApoyoQuery', tipoApoyoQuery.value)
 
         urlParams.set('page', page)
 
@@ -280,6 +369,8 @@ input[type="search"]::-webkit-search-cancel-button {
         else 
         {
             if (!polling) {
+                isLoading.value = true
+
                 showLoaderTimeout = setTimeout(() => {
                     isSearching.value = true
                 }, 200)
@@ -294,7 +385,10 @@ input[type="search"]::-webkit-search-cancel-button {
             fechaAceptacionFinQuery: fechaAceptacionFinQuery.value,
             searchQuery: searchQueryConfirmado.value,
             estatusQuery: estatusQuery.value,
+            tipoApoyoQuery: tipoApoyoQuery.value,
             areasQuery: areasQuery.value,
+            localidadesQuery: localidadesQuery.value,
+            tipoLocalidadQuery: tipoLocalidadQuery.value,
             sortCriteriaQuery: sortCriteriaQuery.value,
             idRangoFechasIngresoQuery: idRangoFechasIngresoQuery.value,
             rangoFechasIngresoManual: rangoFechasIngresoManual.value,
@@ -315,7 +409,7 @@ input[type="search"]::-webkit-search-cancel-button {
                 if (polling) {
                     window.__solicitudesPolling = false;
                 }
-
+  
                 const currentPage = router.page.props.solicitudes.current_page;
                 const lastPage = router.page.props.solicitudes.last_page;
 
@@ -342,6 +436,8 @@ input[type="search"]::-webkit-search-cancel-button {
                     );
                 }
 
+                isLoading.value = false
+
                 if (onMounted) {
                     isLoading.value = false
                 } else {
@@ -353,7 +449,7 @@ input[type="search"]::-webkit-search-cancel-button {
 
         // 3. Añade la propiedad 'only' solo si es polling
         if (polling) {
-            requestOptions.only = ['solicitudes', 'totalesEstatusQuery']
+            requestOptions.only = ['solicitudes', 'totalesEstatusQuery', 'totalesTipoApoyoQuery']
         }
 
         if (polling) {
@@ -777,6 +873,7 @@ watch(
 );
 
     function handlePageChange(page) {
+        isLoading.value = true
 
         router.post('/solicitudes', {
             fechaIngresoInicioQuery: fechaIngresoInicioQuery.value,
@@ -784,7 +881,10 @@ watch(
             fechaAceptacionInicioQuery: fechaAceptacionInicioQuery.value,
             fechaAceptacionFinQuery: fechaAceptacionFinQuery.value,
             areasQuery: areasQuery.value,
+            localidadesQuery: localidadesQuery.value,
+            tipoLocalidadQuery: tipoLocalidadQuery.value,
             estatusQuery: estatusQuery.value,
+            tipoApoyoQuery: tipoApoyoQuery.value,
             rangoFechasIngresoManual: rangoFechasIngresoManual.value,
             rangoFechasAceptacionManual: rangoFechasAceptacionManual.value,
             sortCriteriaQuery: sortCriteriaQuery.value,
@@ -848,6 +948,51 @@ watch(
                 return `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" /></svg>`;
         }
     });
+
+    const tipoLocalidadQuery = ref(props.tipoLocalidadQuery || 'beneficiada');
+
+    const placeholderLocalidad = computed(() => {
+        if (tipoLocalidadQuery.value === 'solicitante') return 'Buscar por Loc. de Solicitante(s)';
+        if (tipoLocalidadQuery.value === 'ambas') return 'Buscar Loc. Benef. y de Solic.';
+        return 'Buscar por Loc. Beneficiada(s)';
+    });
+
+    const cambiarTipoLocalidad = (nuevoTipo) => {
+        if (tipoLocalidadQuery.value === nuevoTipo) return;
+        tipoLocalidadQuery.value = nuevoTipo;
+        if (localidadesQuery.value?.length > 0) {
+            realizarBusqueda();
+        }
+    };
+
+    const tieneLocalidadSolicitanteDistinta = (solicitud) => {
+        return (
+            Boolean(solicitud.solicitante?.localidad?.id) &&
+            Boolean(solicitud.solicitante?.localidad?.nombre) &&
+            solicitud.localidad_beneficiada?.id !== solicitud.solicitante?.localidad?.id
+        );
+    };
+
+    const mostrarBloqueLocalidadTelefono = (solicitud) => {
+        const tieneLocDistinta = tieneLocalidadSolicitanteDistinta(solicitud);
+        const tieneTelefono = Boolean(solicitud.solicitante?.numero_telefonico);
+
+        return Boolean(solicitud.solicitante?.id) && (tieneLocDistinta || tieneTelefono);
+    };
+
+    const tieneSoloNombreSolicitante = (solicitud) => {
+        const tieneCurp = Boolean(solicitud.solicitante?.curp);
+        const tieneExtra = mostrarBloqueLocalidadTelefono(solicitud);
+        return !tieneCurp && !tieneExtra;
+    };
+
+    const tipoApoyoSeleccionado = ref(null)
+
+    const seleccionar = (valor) => {
+        tipoApoyoSeleccionado.value = valor
+        tipoApoyoQuery.value = tipoApoyoSeleccionado.value
+        realizarBusqueda();
+    }
 </script>
 
 <template>
@@ -930,7 +1075,10 @@ watch(
                         :fechaIngresoInicioQuery = "fechaIngresoInicioQuery"
                         :fechaIngresoFinQuery = "fechaIngresoFinQuery"
                         :estatusQuery = "estatusQuery"
+                        :tipoApoyoQuery = "tipoApoyoQuery"
                         :areasQuery = "areasQuery"
+                        :localidadesQuery = "localidadesQuery"
+                        :tipoLocalidadQuery = "tipoLocalidadQuery"
                         :sortCriteriaQuery = "sortCriteriaQuery"
                         :page = "page"
                         @close="showModal = false"
@@ -1009,7 +1157,10 @@ watch(
                             :estatusList="estatusList"
                             :searchQuery="searchQuery"
                             :estatusQuery = "estatusQuery"
+                            :tipoApoyoQuery = "tipoApoyoQuery"
                             :areasQuery = "areasQuery"
+                            :localidadesQuery = "localidadesQuery"
+                            :tipoLocalidadQuery = "tipoLocalidadQuery"
                             :sortCriteriaQuery = "sortCriteriaQuery"
                             :fechaIngresoInicioQuery = "fechaIngresoInicioQuery"
                             :fechaIngresoFinQuery = "fechaIngresoFinQuery"
@@ -1072,9 +1223,9 @@ watch(
             </button>
         </div>
 
-        <div class="mb-5 space-y-3 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 shadow-sm p-3.5 sm:p-4 rounded-xl">
+        <div class="mb-5 space-y-2 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 shadow-sm p-3.5 sm:p-4 rounded-xl">
             <!-- Fila 1: Contenedor Adaptativo de Filtros -->
-            <div class="flex flex-col xl:flex-row items-stretch xl:items-center gap-3 w-full">
+            <div class="flex flex-col xl:flex-row items-stretch xl:items-end gap-3 w-full">
                 <!-- 1. Rango de Fechas (Tamaño normal/fijo en escritorio) -->
                 <div class="space-y-1 w-full xl:w-[260px] flex-shrink-0 z-10">
                     <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 pl-1">Periodo de Solicitudes</span>
@@ -1094,12 +1245,11 @@ watch(
                         :disabled="busquedaIndexada"
                         :clearable="false"
                         style="border-radius: 16px!important"
-                        popper-class="custom-date-range-popper"
-                    />
+                        popper-class="custom-date-range-popper"/>
                 </div>
 
                 <!-- 2. Buscador de Texto Libre (Ocupa el doble de espacio: flex-[2]) -->
-                <form @submit.prevent="estatusQuery = 'todas'; searchQueryConfirmado = searchQuery; realizarBusqueda();" class="space-y-1 w-full xl:flex-[2]">
+                <form @submit.prevent="ejecutarBusquedaRapida($event)" class="space-y-1 w-full xl:flex-1 min-w-[200px]">
                     <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 pl-1">Búsqueda rápida</span>
                     <div class="relative w-full">
                         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-700">
@@ -1110,8 +1260,8 @@ watch(
                         <input 
                             type="search" 
                             v-model="searchQuery"
+                            @search="ejecutarBusquedaRapida($event)"
                             :disabled="solicitudes.length === 0 && (!searchQuery || searchQuery?.length === 0)"
-                            @search="searchQueryConfirmado = searchQuery; estatusQuery = 'todas'; realizarBusqueda();"
                             placeholder="Buscar por folio, solicitante o petición..."
                             style="border-radius: 16px!important; min-height: 38px !important;"
                             class="block w-full pl-10 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-gray-300 shadow-sm dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-color1 focus:border-transparent transition-all disabled:cursor-not-allowed disabled:bg-gray-100 dark:disabled:bg-gray-900 disabled:focus:ring-0 disabled:focus:border-gray-300 dark:disabled:focus:border-gray-700"
@@ -1120,14 +1270,83 @@ watch(
                     </div>
                 </form>
 
+                <div class="space-y-1 w-full xl:w-[290px] flex-shrink-0 z-10">
+                    <div class="flex items-center justify-between gap-1 pl-1 pr-0.5">
+                        <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                            Localidades
+                        </span>
+                        <div class="flex items-center gap-1">
+                            <!-- Modos excluyentes -->
+                            <div class="inline-flex items-center rounded-md bg-gray-100 dark:bg-gray-800 p-0.5 border border-gray-200/80 dark:border-gray-700">
+                                <button
+                                    v-for="opcion in [
+                                        { value: 'beneficiada', label: 'Benef.', tip: 'Solo localidad beneficiada' },
+                                        { value: 'solicitante', label: 'Solic.', tip: 'Solo localidad del solicitante' }
+                                    ]"
+                                    :key="opcion.value"
+                                    type="button"
+                                    :title="opcion.tip"
+                                    @click="cambiarTipoLocalidad(opcion.value)"
+                                    :disabled="solicitudes.length === 0"
+                                    class="disabled:cursor-not-allowed disabled:opacity-20 disabled:text-gray-600 px-1.5 py-0.2 text-[9px] font-bold rounded-xl transition-all leading-tight whitespace-nowrap cursor-pointer"
+                                    :class="tipoLocalidadQuery === opcion.value
+                                        ? 'bg-white dark:bg-gray-700 text-color1 dark:text-rose-300 shadow-xs'
+                                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'">
+                                    {{ opcion.label }}
+                                </button>
+                            </div>
+
+                            <!-- Modo inclusivo independiente -->
+                            <button
+                                type="button"
+                                title="Buscar en localidad beneficiada o del solicitante"
+                                @click="cambiarTipoLocalidad('ambas')"
+                                :disabled="solicitudes.length === 0"
+                                class="disabled:cursor-not-allowed disabled:opacity-20 disabled:text-gray-600 inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold rounded-xl border transition-all leading-tight whitespace-nowrap cursor-pointer"
+                                :class="tipoLocalidadQuery === 'ambas'
+                                    ? 'bg-color1 text-white border-color1 dark:bg-rose-500 dark:border-rose-500 shadow-2xs'
+                                    : 'bg-gray-50 dark:bg-gray-800/70 text-gray-500 dark:text-gray-400 border-dashed border-gray-300 dark:border-gray-600 hover:text-gray-800 dark:hover:text-gray-200 hover:border-gray-400'">
+                                <span>Ambas</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <el-select
+                        v-model="localidadesQuery"
+                        class="custom-select-gray filtro-tags-compactos !w-full"
+                        :class="{ 'sin-solicitudes': (solicitudes.length === 0 && (!localidadesQuery || localidadesQuery?.length === 0)) }"
+                        collapse-tags
+                        collapse-tags-tooltip
+                        :max-collapse-tags="1"
+                        multiple
+                        value-key="value-localidad"
+                        :placeholder="placeholderLocalidad"
+                        @change="realizarBusqueda()">
+                        <template #prefix>
+                            <div class="hidden sm:flex items-center ml-1">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 mr-1.5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                                    <circle cx="12" cy="10" r="3" />
+                                </svg>
+                            </div>
+                        </template>
+                        <el-option v-for="item in localidadesList" :key="item.id" :label="item.nombre" :value="item.id">
+                            <div class="flex items-center">
+                                <span class="w-2 h-5 mr-1"></span>
+                                <span class="text-xs">{{ item.nombre }}</span>
+                            </div>
+                        </el-option>
+                    </el-select>
+                </div>
+
                 <!-- 3. Selector de Áreas (Tamaño normal/fijo en escritorio) -->
-                <div class="space-y-1 w-full xl:w-[360px] flex-shrink-0 z-10">
+                <div class="space-y-1 w-full xl:w-[270px] flex-shrink-0 z-10">
                     <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 pl-1">
                         Áreas
                     </span>
                     <el-select
                         v-model="areasQuery"
-                        class="custom-select-gray !w-full"
+                        class="custom-select-gray filtro-tags-compactos !w-full"
                         :class="{ 'sin-solicitudes': (solicitudes.length === 0 && (!areasQuery || areasQuery?.length === 0)) }"
                         collapse-tags
                         collapse-tags-tooltip
@@ -1148,235 +1367,509 @@ watch(
                         </template>
                         <el-option v-for="item in areasList" :key="item.id" :label="item.nombre" :value="item.id">
                             <div class="flex items-center">
-                                <span class="w-4 h-5 mr-2"></span>
+                                <span class="w-2 h-5 mr-1"></span>
                                 <span class="text-xs">{{ item.nombre }}</span>
                             </div>
                         </el-option>
                     </el-select>
                 </div>
-            </div>
+            </div> 
+            <div class="pt-0 pb-4 sm:pb-0 pr-1 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 sm:gap-6 ">
+                <!-- Contenedor general tipo píldora con la altura anterior y botones más compactos por dentro -->
+                <div class="flex pr-1 pt-3 items-center overflow-x-auto pb-1 no-scrollbar shrink-0">
+                    <div class="inline-flex items-center border border-gray-300/90 p-0 rounded-2xl bg-gray-100/50 dark:bg-gray-800/90 gap-1.5 shrink-0">
+                        <!-- TODAS -->
+                        <button
+                            type="button"
+                            :disabled="totalesEstatusQuery.todas === 0"
+                            @click="seleccionarEstatus('todas')"
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] sm:text-[11px] uppercase tracking-wider rounded-2xl transition-[background-color,border-color,color,fill,stroke,opacity,box-shadow,transform,translate,scale,rotate,filter,backdrop-filter,width,min-width,max-width,height,min-height,max-height,padding,margin,gap,letter-spacing,font-weight] duration-200 ease-out flex items-center gap-1.5 shrink-0 whitespace-nowrap',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-inset',
+                                totalesEstatusQuery.todas === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : estatusQuery === 'todas'
+                                        ? 'cursor-pointer bg-gray-800 text-white dark:bg-white dark:text-gray-900 shadow-2xs font-bold'
+                                        : 'opacity-80 hover:opacity-100 cursor-pointer text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700/70 hover:text-gray-900 dark:hover:text-white font-semibold'
+                            ]">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="24"
+                                height="24"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110"
+                                :class="totalesEstatusQuery.todas === 0
+                                    ? 'text-gray-500 opacity-70'
+                                    : estatusQuery === 'todas'
+                                        ? 'text-white'
+                                        : 'opacity-70'">
+                                <circle cx="17.5" cy="17.5" r="3.5" />
+                                <circle cx="17.5" cy="6.5" r="3.5" />
+                                <circle cx="6.5" cy="17.5" r="3.5" />
+                                <circle cx="6.5" cy="6.5" r="3.5" />
+                            </svg>
+                            <span>TODAS </span>
+                            <span
+                                :class="
+                                    totalesEstatusQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : estatusQuery === 'todas'
+                                            ? 'bg-black text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50 dark:bg-gray-900 text-gray-500 dark:text-gray-400'
+                                "
+                                class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesEstatusQuery.todas }}
+                            </span>
+                        </button>
 
-            <div class="pt-2 pb-4 sm:pb-0 pr-1 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 sm:gap-6 overflow-x-visible sm:overflow-x-hidden">
-                <!-- Contenedor de las píldoras (scroll horizontal independiente si hace falta) -->
-                <div class="flex pl-1 pr-1 pt-3 items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar shrink-0">
-                    <button
-                        type="button"
-                        :disabled="totalesEstatusQuery.todas === 0"
-                        @click="estatusQuery = 'todas'; realizarBusqueda();"
-                        :class="[
-                            'px-2.5 py-2 sm:px-3 sm:py-2 text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0',
-                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
-                            totalesEstatusQuery.todas === 0
-                                ? 'opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 border border-gray-200 dark:border-gray-800'
-                                : estatusQuery === 'todas'
-                                    ? 'cursor-pointer bg-gray-800 text-white dark:bg-white dark:text-gray-900 shadow-sm font-bold border border-transparent hover:-translate-y-0.5 hover:shadow-md'
-                                    : 'cursor-pointer bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-800 hover:border-gray-400 dark:hover:border-gray-600 hover:-translate-y-0.5 hover:shadow-md hover:text-gray-900 dark:hover:text-white font-semibold'
-                        ]">
-                        TODAS
-                        <span
-                            :class="
-                                estatusQuery === 'todas'
-                                    ? 'bg-black/20 text-white dark:bg-black/30'
-                                    : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                        <!-- EN TRÁMITE -->
+                        <button
+                            type="button"
+                            :disabled="totalesEstatusQuery.enTramite === 0"
+                            @click="seleccionarEstatus('enTramite')"
+                            :style="
+                                estatusQuery === 'enTramite' && totalesEstatusQuery.enTramite > 0
+                                    ? { backgroundColor: getStatusColor('warning'), borderColor: getStatusColor('warning') }
+                                    : {}
                             "
-                            class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full font-semibold">
-                            {{ totalesEstatusQuery.todas }}
-                        </span>
-                    </button>
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px]  sm:text-[11px] uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0 whitespace-nowrap',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
+                                totalesEstatusQuery.enTramite === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : estatusQuery === 'enTramite'
+                                        ? 'cursor-pointer text-white shadow-2xs font-bold'
+                                        : 'opacity-80 hover:opacity-100 cursor-pointer text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700/70 hover:text-gray-900 dark:hover:text-white font-semibold'
+                            ]">
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0 -translate-y-[0.5px]"
+                                :style="{ backgroundColor: estatusQuery === 'enTramite' ? '#ffffff' : getStatusColor('warning') }">
+                            </span>
+                            <span>EN TRÁMITE</span>
+                            <span
+                                :class="
+                                    totalesEstatusQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : estatusQuery === 'enTramite'
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50 dark:bg-gray-900 text-gray-500 dark:text-gray-400'"
+                                class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesEstatusQuery.enTramite }}
+                            </span>
+                        </button>
 
-                    <!-- EN TRÁMITE -->
-                    <button
-                        type="button"
-                        :disabled="totalesEstatusQuery.enTramite === 0"
-                        @click="estatusQuery = 'enTramite'; realizarBusqueda();"
-                        :style="
-                            estatusQuery === 'enTramite' && totalesEstatusQuery.enTramite > 0
-                                ? { backgroundColor: getStatusColor('warning'), borderColor: getStatusColor('warning') }
-                                : {}
-                        "
-                        :class="[
-                            // Añadimos flex-wrap o control responsivo para evitar alturas excesivas
-                            'px-2.5 py-2 sm:px-3 sm:py-2 text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0',
-                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
-                            totalesEstatusQuery.enTramite === 0
-                                ? 'opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 border border-gray-200 dark:border-gray-800'
-                                : estatusQuery === 'enTramite'
-                                    ? 'cursor-pointer text-white shadow-sm font-bold border hover:-translate-y-0.5 hover:shadow-md'
-                                    : 'cursor-pointer bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-800 hover:border-gray-400 dark:hover:border-gray-600 hover:-translate-y-0.5 hover:shadow-md hover:text-gray-900 dark:hover:text-white font-semibold'
-                        ]">
-                        <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: estatusQuery === 'enTramite' ? '#ffffff' : getStatusColor('warning') }"></span>
-                        EN TRÁMITE
-                        <span :class="estatusQuery === 'enTramite' ? 'bg-black/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'" class="text-[10px] ml-1 px-1.5 py-0.5 rounded-full font-semibold">
-                            {{ totalesEstatusQuery.enTramite }}
-                        </span>
-                    </button>
+                        <!-- APROBADAS -->
+                        <button
+                            type="button"
+                            :disabled="totalesEstatusQuery.aprobadas === 0"
+                            @click="seleccionarEstatus('aprobadas')"
+                            :style="
+                                estatusQuery === 'aprobadas' && totalesEstatusQuery.aprobadas > 0
+                                    ? { backgroundColor: getStatusColor('primary'), borderColor: getStatusColor('primary') }
+                                    : {}
+                            "
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] text-[11px] sm:text-[11px] uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0 whitespace-nowrap',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
+                                totalesEstatusQuery.aprobadas === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : estatusQuery === 'aprobadas'
+                                        ? 'cursor-pointer text-white shadow-2xs font-bold'
+                                        : 'opacity-80 hover:opacity-100 cursor-pointer text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700/70 hover:text-gray-900 dark:hover:text-white font-semibold'
+                            ]">
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0 -translate-y-[0.5px]"
+                                :style="{ backgroundColor: estatusQuery === 'aprobadas' ? '#ffffff' : getStatusColor('primary') }">
+                            </span>
+                            <span>APROBADAS</span>
+                            <span
+                                :class="
+                                    totalesEstatusQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : estatusQuery === 'aprobadas'
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50  dark:bg-gray-900 text-gray-500 dark:text-gray-400'"
+                                class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesEstatusQuery.aprobadas }}
+                            </span>
+                        </button>
 
-                    <!-- APROBADAS -->
-                     <button
-                        type="button"
-                        :disabled="totalesEstatusQuery.aprobadas === 0"
-                        @click="estatusQuery = 'aprobadas'; realizarBusqueda();"
-                        :style="
-                            estatusQuery === 'aprobadas' && totalesEstatusQuery.aprobadas > 0
-                                ? { backgroundColor: getStatusColor('primary'), borderColor: getStatusColor('primary') }
-                                : {}
-                        "
-                        :class="[
-                            'px-2.5 py-2 sm:px-3 sm:py-2 text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0',
-                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
-                            totalesEstatusQuery.aprobadas === 0
-                                ? 'opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 border border-gray-200 dark:border-gray-800'
-                                : estatusQuery === 'aprobadas'
-                                    ? 'cursor-pointer text-white shadow-sm font-bold border hover:-translate-y-0.5 hover:shadow-md'
-                                    : 'cursor-pointer bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-800 hover:border-gray-400 dark:hover:border-gray-600 hover:-translate-y-0.5 hover:shadow-md hover:text-gray-900 dark:hover:text-white font-semibold'
-                        ]">
-                        <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: estatusQuery === 'aprobadas' ? '#ffffff' : getStatusColor('primary') }"></span>
-                        APROBADAS
-                        <span :class="estatusQuery === 'aprobadas' ? 'bg-black/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'" class="text-[10px] ml-1 px-1.5 py-0.5 rounded-full font-semibold">
-                            {{ totalesEstatusQuery.aprobadas }}
-                        </span>
-                    </button>
+                        <!-- APOYO ENTREGADO -->
+                        <button
+                            type="button"
+                            :disabled="totalesEstatusQuery.apoyoEntregado === 0"
+                            @click="seleccionarEstatus('apoyoEntregado')"
+                            :style="
+                                estatusQuery === 'apoyoEntregado' && totalesEstatusQuery.apoyoEntregado > 0
+                                    ? { backgroundColor: getStatusColor('success'), borderColor: getStatusColor('success') }
+                                    : {}
+                            "
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px]  sm:text-[11px] uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0 whitespace-nowrap',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
+                                totalesEstatusQuery.apoyoEntregado === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : estatusQuery === 'apoyoEntregado'
+                                        ? 'cursor-pointer text-white shadow-2xs font-bold'
+                                        : 'opacity-80 hover:opacity-100 cursor-pointer text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700/70 hover:text-gray-900 dark:hover:text-white font-semibold'
+                            ]">
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0 -translate-y-[0.5px]"
+                                :style="{ backgroundColor: estatusQuery === 'apoyoEntregado' ? '#ffffff' : getStatusColor('success') }">
+                            </span>
+                            <span>APOYO ENTREGADO</span>
+                             <span
+                                :class="
+                                    totalesEstatusQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : estatusQuery === 'apoyoEntregado'
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50  dark:bg-gray-900 text-gray-500 dark:text-gray-400'"
+                                class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesEstatusQuery.apoyoEntregado }}
+                            </span>
+                        </button>
 
-                    <!-- APOYO ENTREGADO -->
-                    <button
-                        type="button"
-                        :disabled="totalesEstatusQuery.apoyoEntregado === 0"
-                        @click="estatusQuery = 'apoyoEntregado'; realizarBusqueda();"
-                        :style="
-                            estatusQuery === 'apoyoEntregado' && totalesEstatusQuery.apoyoEntregado > 0
-                                ? { backgroundColor: getStatusColor('success'), borderColor: getStatusColor('success') }
-                                : {}
-                        "
-                        :class="[
-                            'px-2.5 py-2 sm:px-3 sm:py-2 text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0',
-                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
-                            totalesEstatusQuery.apoyoEntregado === 0
-                                ? 'opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 border border-gray-200 dark:border-gray-800'
-                                : estatusQuery === 'apoyoEntregado'
-                                    ? 'cursor-pointer text-white shadow-sm font-bold border hover:-translate-y-0.5 hover:shadow-md'
-                                    : 'cursor-pointer bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-800 hover:border-gray-400 dark:hover:border-gray-600 hover:-translate-y-0.5 hover:shadow-md hover:text-gray-900 dark:hover:text-white font-semibold'
-                        ]">
-                        <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: estatusQuery === 'apoyoEntregado' ? '#ffffff' : getStatusColor('success') }"></span>
-                        APOYO ENTREGADO
-                        <span :class="estatusQuery === 'apoyoEntregado' ? 'bg-black/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'" class="text-[10px] ml-1 px-1.5 py-0.5 rounded-full font-semibold">
-                            {{ totalesEstatusQuery.apoyoEntregado }}
-                        </span>
-                    </button>
+                        <!-- CANCELADAS -->
+                        <button
+                            type="button"
+                            :disabled="totalesEstatusQuery.canceladas === 0"
+                            @click="seleccionarEstatus('canceladas')"
+                            :style="
+                                estatusQuery === 'canceladas' && totalesEstatusQuery.canceladas > 0
+                                    ? { backgroundColor: getStatusColor('danger'), borderColor: getStatusColor('danger') }
+                                    : {}
+                            "
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] sm:text-[11px] uppercase tracking-wider rounded-2xl transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0 whitespace-nowrap',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
+                                totalesEstatusQuery.canceladas === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : estatusQuery === 'canceladas'
+                                        ? 'cursor-pointer text-white shadow-2xs font-bold'
+                                        : 'opacity-80 hover:opacity-100 cursor-pointer text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700/70 hover:text-gray-900 dark:hover:text-white font-semibold'
+                            ]">
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0 -translate-y-[0.5px]"
+                                :style="{ backgroundColor: estatusQuery === 'canceladas' ? '#ffffff' : getStatusColor('danger') }">
+                            </span>
+                            <span>CANCELADAS</span>
+                             <span
+                                :class="
+                                    totalesEstatusQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : estatusQuery === 'canceladas'
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/60 dark:bg-gray-900 text-gray-500 dark:text-gray-400'"
+                                class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesEstatusQuery.canceladas }}
+                            </span>
+                        </button>
+                    </div>
+                    <div class="inline-flex sm:ml-11 items-center border border-gray-300/90 dark:border-gray-700/80 p-0 rounded-2xl bg-gray-100/50 dark:bg-gray-800/90 gap-1.5 shrink-0">
+                        <!-- Botón: Todas -->
+                        <button
+                            type="button"
+                            @click="seleccionar(null)"
+                            :disabled="totalesTipoApoyoQuery.todas === 0"
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] text-[11px] sm:text-[11px] uppercase tracking-wider rounded-2xl transition-[background-color,border-color,color,fill,stroke,opacity,box-shadow,transform,translate,scale,rotate,filter,backdrop-filter,width,min-width,max-width,height,min-height,max-height,padding,margin,gap,letter-spacing,font-weight] duration-200 ease-out flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap select-none group',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-inset',
+                                'disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-transparent dark:disabled:hover:bg-transparent',
+                                totalesTipoApoyoQuery.todas === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : tipoApoyoSeleccionado === null
+                                        ? 'cursor-pointer active:scale-[0.97] bg-gray-800 text-white shadow-2xs font-bold'
+                                        : 'cursor-pointer active:scale-[0.97] opacity-80 enabled:hover:opacity-100 text-gray-600 dark:text-gray-300 enabled:hover:bg-gray-200/60 dark:enabled:hover:bg-gray-700/70 enabled:hover:text-gray-900 dark:enabled:hover:text-white font-semibold'
+                            ]">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="24"
+                                height="24"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-enabled:group-hover:scale-110"
+                                :class="
+                                totalesTipoApoyoQuery.todas === 0
+                                    ? 'text-gray-500 opacity-70'
+                                    : tipoApoyoSeleccionado === null
+                                        ? 'text-white'
+                                        : 'opacity-70'">
+                                <circle cx="17.5" cy="17.5" r="3.5" />
+                                <circle cx="17.5" cy="6.5" r="3.5" />
+                                <circle cx="6.5" cy="17.5" r="3.5" />
+                                <circle cx="6.5" cy="6.5" r="3.5" />
+                            </svg>
+                            <span class="leading-none">Todas </span>
+                            <span
+                                :class="
+                                    totalesTipoApoyoQuery.todas === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : tipoApoyoSeleccionado === null
+                                            ? 'bg-black text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50 dark:bg-gray-900 text-gray-500 dark:text-gray-400'
+                                "class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesTipoApoyoQuery.todas }}
+                            </span>
+                        </button>
 
-                    <!-- CANCELADAS -->
-                    <button
-                        type="button"
-                        :disabled="totalesEstatusQuery.canceladas === 0"
-                        @click="estatusQuery = 'canceladas'; realizarBusqueda();"
-                        :style="
-                            estatusQuery === 'canceladas' && totalesEstatusQuery.canceladas > 0
-                                ? { backgroundColor: getStatusColor('danger'), borderColor: getStatusColor('danger') }
-                                : {}
-                        "
-                        :class="[
-                            'px-2.5 py-2 sm:px-3 sm:py-2 text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all duration-200 ease-out flex items-center gap-1.5 shrink-0',
-                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-offset-1',
-                            totalesEstatusQuery.canceladas === 0
-                                ? 'opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 border border-gray-200 dark:border-gray-800'
-                                : estatusQuery === 'canceladas'
-                                    ? 'cursor-pointer text-white shadow-sm font-bold border hover:-translate-y-0.5 hover:shadow-md'
-                                    : 'cursor-pointer bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-800 hover:border-gray-400 dark:hover:border-gray-600 hover:-translate-y-0.5 hover:shadow-md hover:text-gray-900 dark:hover:text-white font-semibold'
-                        ]">
-                        <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: estatusQuery === 'canceladas' ? '#ffffff' : getStatusColor('danger') }"></span>
-                        CANCELADAS
-                        <span :class="estatusQuery === 'canceladas' ? 'bg-black/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'" class="text-[10px] ml-1 px-1.5 py-0.5 rounded-full font-semibold">
-                            {{ totalesEstatusQuery.canceladas }}
-                        </span>
-                    </button>
-                
+                        <!-- Botón: Efectivo -->
+                        <button
+                            type="button"
+                            @click="seleccionar(1)"
+                            :disabled="totalesTipoApoyoQuery.efectivo === 0"
+                            :class="[
+                            'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] text-[11px] sm:text-[11px] uppercase tracking-wider rounded-full transition-[background-color,border-color,color,fill,stroke,opacity,box-shadow,transform,translate,scale,rotate,filter,backdrop-filter,width,min-width,max-width,height,min-height,max-height,padding,margin,gap,letter-spacing,font-weight] duration-200 ease-out flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap select-none group',
+                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-inset',
+                            'disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-transparent dark:disabled:hover:bg-transparent',
+                            totalesTipoApoyoQuery.efectivo === 0
+                                ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                : tipoApoyoSeleccionado === 1
+                                    ? 'cursor-pointer active:scale-[0.97] bg-color2 text-white shadow-2xs font-bold'
+                                    : 'cursor-pointer active:scale-[0.97] opacity-80 enabled:hover:opacity-100 text-gray-600 dark:text-gray-300 enabled:hover:bg-gray-200/60 dark:enabled:hover:bg-gray-700/70 enabled:hover:text-gray-900 dark:enabled:hover:text-white font-semibold'
+                                    ]">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                class="w-3.5 h-3.5 text-color2-700 shrink-0 transition-transform duration-200 group-enabled:group-hover:scale-110"
+                                :class="tipoApoyoSeleccionado === 1 ? 'text-white' : 'opacity-70'"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <rect width="20" height="12" x="2" y="6" rx="2" />
+                                <circle cx="12" cy="12" r="2" />
+                                <path d="M6 12h.01M18 12h.01" />
+                            </svg>
+                            <span class="leading-none">Efectivo</span>
+                            <span
+                                :class="
+                                    totalesTipoApoyoQuery.efectivo === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : tipoApoyoSeleccionado === 1
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50 dark:bg-gray-900 text-gray-500 dark:text-gray-400'
+                                "class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesTipoApoyoQuery.efectivo }}
+                            </span>
+                        </button>
+
+                        <!-- Botón: En especie -->
+                        <button
+                            type="button"
+                            @click="seleccionar(2)"
+                            :disabled="totalesTipoApoyoQuery.especie === 0"
+                            :class="[
+                                'px-2.5 py-[10.5px] sm:px-3 sm:py-[10px] text-[11px] sm:text-[11px] uppercase tracking-wider rounded-2xl transition-[background-color,border-color,color,fill,stroke,opacity,box-shadow,transform,translate,scale,rotate,filter,backdrop-filter,width,min-width,max-width,height,min-height,max-height,padding,margin,gap,letter-spacing,font-weight] duration-200 ease-out flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap select-none group',
+                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-color1 focus-visible:ring-inset',
+                                'disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-transparent dark:disabled:hover:bg-transparent',
+                                totalesTipoApoyoQuery.especie === 0
+                                    ? 'opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-600'
+                                    : tipoApoyoSeleccionado === 2
+                                        ? 'cursor-pointer active:scale-[0.97] bg-color4-600 text-white shadow-2xs font-bold'
+                                        : 'cursor-pointer active:scale-[0.97] opacity-80 enabled:hover:opacity-100 text-gray-600 dark:text-gray-300 enabled:hover:bg-gray-200/60 dark:enabled:hover:bg-gray-700/70 enabled:hover:text-gray-900 dark:enabled:hover:text-white font-semibold'
+                            ]">
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                class="w-3.5 h-3 shrink-0 transition-transform duration-200 group-enabled:group-hover:scale-110"
+                                :class="
+                                    totalesTipoApoyoQuery.especie === 0
+                                        ? 'opacity-70'
+                                        : tipoApoyoSeleccionado === 2
+                                            ? 'text-white'
+                                            : 'text-color4-700 opacity-70'
+                                "
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                                <path d="m3.3 7 8.7 5 8.7-5" />
+                                <path d="M12 22V12" />
+                            </svg>
+                            <span class="leading-none">En especie</span>
+                            <span
+                                :class="
+                                    totalesTipoApoyoQuery.especie === 0
+                                        ? 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-500'
+                                        : tipoApoyoSeleccionado === 2
+                                            ? 'bg-black/20 text-white dark:bg-black/15 dark:text-gray-900'
+                                            : 'bg-gray-300/50 dark:bg-gray-900 text-gray-500 dark:text-gray-400'
+                                "class="px-1.5 py-1 text-[10px] rounded-full font-semibold leading-none">
+                                {{ totalesTipoApoyoQuery.especie }}
+                            </span>
+                        </button>
+                    </div>
                 </div>
-                <div class="flex items-center pt-2 gap-2 px-0 sm:px-0 shrink-0">
-                    <el-select 
-                        v-model="sortCriteriaQuery" 
-                        placeholder="Ordenar por"
-                        class="custom-select-gray w-full sm:w-[280px]" style="width: 355px;"
-                        @change="realizarBusqueda()"
-                        :class="{ 'sin-solicitudes': solicitudes.length === 0 }">
-                        <!-- Slot prefix dinámico -->
-                        <template #prefix>
-                            <div class="flex items-center ml-1 mr-2 text-gray-600 dark:text-gray-400" v-html="currentSortIcon"></div>
-                        </template>
-
-                        <!-- Tus el-option con sus respectivos svg (igual que antes) -->
-                        <el-option value="fecha_desc" label="De las más recientes a las más antiguas">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">De las más recientes a las más antiguas</span>
-                            </div>
-                        </el-option>
-
-                        <el-option value="fecha_asc" label="De las más antiguas a las más recientes">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">De las más antiguas a las más recientes</span>
-                            </div>
-                        </el-option>
-
-                        <el-option value="solicitante_asc" label="Solicitante (A - Z)">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">Solicitante (A - Z)</span>
-                            </div>
-                        </el-option>
-
-                        <el-option value="solicitante_desc" label="Solicitante (Z - A)">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">Solicitante (Z - A)</span>
-                            </div>
-                        </el-option>
-
-                        <el-option value="area_asc" label="Área (A - Z)">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">Área (A - Z)</span>
-                            </div>
-                        </el-option>
-
-                        <el-option value="area_desc" label="Área (Z - A)">
-                            <div class="flex items-center">
-                                <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                                    </svg>
-                                </span>
-                                <span class="text-xs">Área (Z - A)</span>
-                            </div>
-                        </el-option>
-                    </el-select>
-                </div>             
             </div>
+            <div class="flex items-center pt-2 gap-2 px-0 sm:px-0 shrink-0">
+                <el-select 
+                    v-model="sortCriteriaQuery" 
+                    placeholder="Ordenar por"
+                    class="custom-select-gray w-full sm:w-[280px]" style="width: 355px;"
+                    @change="realizarBusqueda()"
+                    :class="{ 'sin-solicitudes': solicitudes.length === 0 }">
+                    <!-- Slot prefix dinámico -->
+                    <template #prefix>
+                        <div class="flex items-center ml-1 mr-2 text-gray-600 dark:text-gray-400" v-html="currentSortIcon"></div>
+                    </template>
+
+                    <!-- Tus el-option con sus respectivos svg (igual que antes) -->
+                    <el-option value="fecha_desc" label="De las más recientes a las más antiguas">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">De las más recientes a las más antiguas</span>
+                        </div>
+                    </el-option>
+
+                    <el-option value="fecha_asc" label="De las más antiguas a las más recientes">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">De las más antiguas a las más recientes</span>
+                        </div>
+                    </el-option>
+
+                    <el-option value="solicitante_asc" label="Solicitante (A - Z)">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">Solicitante (A - Z)</span>
+                        </div>
+                    </el-option>
+
+                    <el-option value="solicitante_desc" label="Solicitante (Z - A)">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">Solicitante (Z - A)</span>
+                        </div>
+                    </el-option>
+
+                    <el-option value="area_asc" label="Área (A - Z)">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">Área (A - Z)</span>
+                        </div>
+                    </el-option>
+
+                    <el-option value="area_desc" label="Área (Z - A)">
+                        <div class="flex items-center">
+                            <span class="w-4 h-4 mr-2 text-gray-400 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                                </svg>
+                            </span>
+                            <span class="text-xs">Área (Z - A)</span>
+                        </div>
+                    </el-option>
+                </el-select>
+            </div> 
         </div>
 
         <!-- Contenedor de solicitudes -->
         <div class="bg-white dark:bg-gray-900/50 border border-gray-200 shadow-sm p-3 sm:p-4 rounded-xl">
             <!-- Grid adaptable tipo SaaS Dashboard (gap más ajustado) -->
-            <div v-if="solicitudes && solicitudes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div
+                v-if="isLoading"
+                aria-busy="true"
+                aria-label="Cargando solicitudes"
+                class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div
+                    v-for="n in 8"
+                    :key="`skeleton-${n}`"
+                    class="flex flex-col justify-between overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/90 animate-pulse">
+                    <!-- Encabezado: Badge + Fecha -->
+                    <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-700/60">
+                        <div class="h-6 w-28 rounded-md bg-gray-200/80 dark:bg-gray-700/70"></div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <div class="w-3.5 h-3.5 rounded bg-gray-200/80 dark:bg-gray-700/70"></div>
+                            <div class="h-3.5 w-16 rounded bg-gray-200/80 dark:bg-gray-700/70"></div>
+                        </div>
+                    </div>
+
+                    <!-- Contenido Principal -->
+                    <div class="flex-1 px-4 pt-2.5 pb-4 space-y-2.5">
+                        <!-- Localidad beneficiada -->
+                        <div class="flex items-center justify-between gap-2 pb-3">
+                            <div class="h-3.5 w-24 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                            <div class="h-5 w-28 rounded-md bg-gray-200/80 dark:bg-gray-700/70"></div>
+                        </div>
+
+                        <!-- Solicitante -->
+                        <div class="flex items-start gap-2">
+                            <div class="w-6 h-6 rounded-lg bg-gray-200/80 dark:bg-gray-700/60 shrink-0 mt-0.5"></div>
+                            <div class="min-w-0 flex-1 space-y-1.5">
+                                <div class="h-3.5 w-3/4 rounded bg-gray-200/90 dark:bg-gray-700/80"></div>
+                                <div class="h-3 w-1/2 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                                <div class="flex items-center gap-2 pt-0.5">
+                                    <div class="h-2.5 w-20 rounded bg-gray-200/60 dark:bg-gray-700/50"></div>
+                                    <div class="h-2.5 w-20 rounded bg-gray-200/60 dark:bg-gray-700/50"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Caja interna de Metadatos (Área, Estatus, Monto/Tipo) -->
+                        <div class="rounded-xl bg-gray-50/80 dark:bg-gray-900/40 p-3 space-y-2.5 border border-gray-100 dark:border-gray-800/80">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="h-3 w-10 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                                <div class="h-3.5 w-28 rounded bg-gray-200/80 dark:bg-gray-700/70"></div>
+                            </div>
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="h-3 w-12 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                                <div class="h-5 w-20 rounded-md bg-gray-200/80 dark:bg-gray-700/70"></div>
+                            </div>
+                            <div class="flex items-center justify-between gap-3 pt-1.5 border-t border-gray-200/60 dark:border-gray-800">
+                                <div class="h-3.5 w-24 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                                <div class="h-4 w-20 rounded bg-gray-200/80 dark:bg-gray-700/70"></div>
+                            </div>
+                        </div>
+
+                        <!-- Petición -->
+                        <div class="space-y-1.5 mt-2">
+                            <div class="h-2.5 w-14 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                            <div class="h-3 w-full rounded bg-gray-200/60 dark:bg-gray-700/50"></div>
+                            <div class="h-3 w-4/5 rounded bg-gray-200/60 dark:bg-gray-700/50"></div>
+                        </div>
+                    </div>
+
+                    <!-- Pie de Tarjeta -->
+                    <div class="px-3 py-2 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-700/60 flex items-center justify-between">
+                        <div class="h-3 w-40 rounded bg-gray-200/70 dark:bg-gray-700/60"></div>
+                        <div class="w-3.5 h-3.5 rounded bg-gray-200/70 dark:bg-gray-700/60 shrink-0"></div>
+                    </div>
+                </div>
+            </div>
+            <div v-else-if="solicitudes && solicitudes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div
                     v-for="solicitud in solicitudes"
                     :key="solicitud.id"
@@ -1389,7 +1882,7 @@ watch(
                         /* Clases estáticas y sin hover si es TERMINAL */
                         'border-gray-200 dark:border-gray-800/80 cursor-default': esTerminal(solicitud.id_estatus)
                     }">
-                    <div class="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-gray-100 dark:border-gray-700/60">
+                    <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-700/60">
                         <!-- Badge / Pastilla Neutral -->
                         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 dark:bg-gray-700/60 text-gray-900 dark:text-white">
                             <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-400">
@@ -1412,52 +1905,90 @@ watch(
                     </div>
 
                     <!-- Contenido Principal (Espaciado interno más compacto) -->
-                    <div class="flex-1 p-3 space-y-2.5 text-left">
+                    <div class="flex-1 px-4 pt-2.5 pb-4 space-y-2.5 text-left">
+                        <div
+                            v-if="solicitud.localidad_beneficiada?.nombre"
+                            class="flex items-center justify-between gap-2 pb-3"
+                            :class="{ 'opacity-50 grayscale-[30%] line-through': Number(solicitud.id_estatus) === 4 }">
+                            <span class="text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1 shrink-0">
+                                <span class="text-[12px]">
+                                    {{
+                                        solicitud.localidad_beneficiada.nombre.trim().length < 15
+                                            ? 'Localidad beneficiada'
+                                            : solicitud.localidad_beneficiada.nombre.trim().length < 19
+                                                ? 'Loc. beneficiada'
+                                                : 'Loc. benef.'
+                                    }}
+                                </span>
+                            </span>
+
+                            <span
+                                class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold bg-color1-100/30 text-color1 dark:bg-rose-500/15 dark:text-rose-300 min-w-0"
+                                :title="solicitud.localidad_beneficiada.nombre">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3 text-color1 mr-1 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                                    <circle cx="12" cy="10" r="3" />
+                                </svg>
+                                <span class="truncate">{{ solicitud.localidad_beneficiada.nombre }}</span>
+                            </span>
+                        </div>
                         <!-- Solicitante -->
-                        <div class="flex items-start gap-2">
-                            <div class="mt-0.5 p-1.5 rounded-lg bg-gray-100 dark:bg-gray-700/50 text-color1 shrink-0">
+                        <div
+                            class="flex gap-2"
+                            :class="tieneSoloNombreSolicitante(solicitud) ? 'items-center' : 'items-start'">
+                            <div
+                                class="p-1.5 rounded-lg bg-gray-100 dark:bg-gray-700/50 text-color1 shrink-0"
+                                :class="{ 'mt-0.5': !tieneSoloNombreSolicitante(solicitud) }">
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                                 </svg>
                             </div>
-                            <div class="min-w-0 flex-1"
-                            :class="{ 'opacity-50 grayscale-[30%]': Number(solicitud.id_estatus) === 4 }">
+
+                            <div
+                                class="min-w-0 flex-1"
+                                :class="{ 'opacity-50 grayscale-[30%]': Number(solicitud.id_estatus) === 4 }">
                                 <!-- Nombre tachado condicionalmente -->
-                                <p class="text-xs mb-0 font-bold text-gray-900 dark:text-white truncate" :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
+                                <p
+                                    class="text-xs mb-0 font-bold text-gray-900 dark:text-white truncate"
+                                    :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
                                     {{ solicitud.solicitante?.nombre }} {{ solicitud.solicitante?.apellidos }}
                                 </p>
-                                <p v-if="solicitud.solicitante?.curp" class="text-[11px] mt-0 text-gray-700 dark:text-white truncate" :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
+
+                                <p
+                                    v-if="solicitud.solicitante?.curp"
+                                    class="text-[11px] mt-0 text-gray-700 dark:text-white truncate"
+                                    :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
                                     {{ solicitud.solicitante?.curp }}
                                 </p>
 
                                 <!-- Localidad y Teléfono -->
-                                <div class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 mt-0.5" :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
-                                    <span v-if="solicitud.localidad_beneficiada?.id" class="truncate">
-                                        {{ solicitud.localidad_beneficiada?.nombre }}
+                                <div
+                                    v-if="mostrarBloqueLocalidadTelefono(solicitud)"
+                                    class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400"
+                                    :class="{ 'line-through': Number(solicitud.id_estatus) === 4 }">
+
+                                    <span v-if="tieneLocalidadSolicitanteDistinta(solicitud)" class="truncate">
+                                        {{ solicitud.solicitante.localidad.nombre }}
                                     </span>
-                                    <span v-if="solicitud.localidad_beneficiada?.id && solicitud.solicitante.numero_telefonico" class="text-gray-300 dark:text-gray-700">
+
+                                    <!-- <span
+                                        v-if="tieneLocalidadSolicitanteDistinta(solicitud) && solicitud.solicitante?.numero_telefonico"
+                                        class="text-gray-300 dark:text-gray-700">
                                         •
-                                    </span>
-                                    <span v-if="solicitud.solicitante?.numero_telefonico" class="truncate">
-                                        {{ solicitud.solicitante.numero_telefonico }}
+                                    </span> -->
+
+                                    <span v-if="solicitud.solicitante?.numero_telefonico" class="inline-flex items-center gap-1 truncate min-w-0">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-2 h-2 text-gray-500 dark:text-gray-500 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                                            <path fill-rule="evenodd" d="M1.5 4.5a3 3 0 0 1 3-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 0 1-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 0 0 6.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 0 1 1.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 0 1-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5Z" clip-rule="evenodd" />
+                                        </svg>
+                                        <span class="truncate">{{ solicitud.solicitante.numero_telefonico }}</span>
                                     </span>
                                 </div>
                             </div>
                         </div>
 
                         <!-- Metadatos (Caja interna más compacta) -->
-                        <div class="rounded-xl bg-gray-50/80 dark:bg-gray-900/40 p-3 space-y-2 border border-gray-100 dark:border-gray-800/80 text-xs">
-                            <!-- Fecha -->
-                            <!-- <div class="flex items-center justify-between gap-3"
-                            :class="{ 'opacity-50 grayscale-[30%] line-through': Number(solicitud.id_estatus) === 4 }">
-                                <span class="text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1.5">
-                                    Fecha de solicitud
-                                </span>
-                                <span class="text-gray-800 dark:text-gray-200 font-semibold">
-                                    {{ formatDate(solicitud.fecha) }}
-                                </span>
-                            </div> -->
-
+                        <div class="rounded-xl bg-gray-50/80 dark:bg-gray-900/40 p-3 space-y-2 border border-gray-100 dark:border-gray-800/80 text-xs">        
                             <!-- Área -->
                             <div v-if="solicitud.id_area" class="flex items-center justify-between gap-3"
                             :class="{ 'opacity-50 grayscale-[30%] line-through': Number(solicitud.id_estatus) === 4 }">
@@ -1576,7 +2107,7 @@ watch(
                         </div>
 
                         <!-- Petición -->
-                        <div v-if="solicitud.peticion" class="space-y-0.5">
+                        <div v-if="solicitud.peticion" class="space-y-0.5 mt-2">
                             <span class="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500" :class="{ 'line-through opacity-60 grayscale-[30%]': Number(solicitud.id_estatus) === 4 }">
                                 Petición
                             </span>
@@ -1805,6 +2336,41 @@ watch(
   padding: 10px 12px !important;
   box-sizing: border-box !important;
 }
+
+/* Fuente más pequeña exclusivamente para los tags de Localidades y Áreas */
+.filtro-tags-compactos .el-select__tags-text,
+.filtro-tags-compactos .el-tag__content {
+  font-size: 11px !important; /* Ajusta a 10.5px o 11.5px según lo que necesites */
+  line-height: 1.15 !important;
+  max-width: 15ch !important; /* Aproximadamente 10 caracteres */
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  display: inline-block !important;
+  vertical-align: middle;
+}
+
+/* Mantiene el truncado funcionando en ambos selects */
+/* .filtro-tags-compactos .el-select__selection {
+  flex-wrap: nowrap !important;
+  overflow: hidden;
+} */
+
+.filtro-tags-compactos .el-select__selected-item {
+  min-width: 0;
+}
+
+.filtro-tags-compactos .el-select__selected-item .el-tag {
+  max-width: 100%;
+}
+
+.filtro-tags-compactos .el-select__selected-item .el-tag__content,
+.filtro-tags-compactos .el-select__tags-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 </style>
 
 

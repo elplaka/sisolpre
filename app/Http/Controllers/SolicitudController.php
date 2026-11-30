@@ -262,7 +262,7 @@ class SolicitudController extends Controller
 
     public function index(Request $request)
     {
-        // dd($request->all());
+        // Log::info($request->all());
 
         $localidades = Localidad::orderBy('nombre', 'asc')->get();
         $userAuth = Auth::user();
@@ -270,100 +270,114 @@ class SolicitudController extends Controller
         $idUsuario = Auth::id();
         $config = ConfiguracionUsuario::where('id_user', $idUsuario)->first();
 
-        $fechaIngresoInicioQuery =  $request->input('fechaIngresoInicioQuery');
-        $fechaIngresoFinQuery =  $request->input('fechaIngresoFinQuery');
-        $fechaAceptacionInicioQuery = $request->input('fechaAceptacionInicioQuery');
-        $fechaAceptacionFinQuery =  $request->input('fechaAceptacionFinQuery');
-        $estatusQuery = $request->input('estatusQuery') ? $request->input('estatusQuery') : "todas";
-        $page = (int) $request->input('page', 1);
-        $sortCriteriaQuery = $request->input('sortCriteriaQuery') ? $request->input('sortCriteriaQuery') : 'fecha_asc';
-        $desdeSideBar = filter_var($request->input('desdeSideBar'), FILTER_VALIDATE_BOOLEAN);
+        $paramsEmpty = false;
 
-        if ($config) {
-            if ($request->boolean('desdeSideBar')) {
+        if (empty($request->all())) {
+            $paramsEmpty = true;
+            $idRangoFechasIngresoQuery = $config->id_rango_fecha_busqueda;
+            $rangoFechaIngreso = $this->regresaRangoFecha($idRangoFechasIngresoQuery);
+            $fechaIngresoInicioQuery = $rangoFechaIngreso[0];
+            $fechaIngresoFinQuery = $rangoFechaIngreso[1];
 
-                // Llamamos directamente a tu método interno
-                $datosRango = $this->obtenerDatosRangoFechasUsuario();
-
-                $fechaIngresoInicioQuery = $datosRango['fechaIngresoInicio'];
-                $fechaIngresoFinQuery = $datosRango['fechaIngresoFin'];
-                $idRangoFechasIngresoQuery = $datosRango['idRangoFecha'];
-            } else {
-                $rangoFechasIngresoManual = filter_var($request->input('rangoFechasIngresoManual'), FILTER_VALIDATE_BOOLEAN);
-
-                // dd($rangoFechasIngresoManual);
-                if ($rangoFechasIngresoManual) {
-                    if (empty($fechaAceptacionInicioQuery) || is_null($fechaAceptacionInicioQuery) || !$fechaAceptacionInicioQuery) {
-                        $idRangoFechasIngresoQuery = 99;
-
-                        $config->id_rango_fecha_busqueda = $idRangoFechasIngresoQuery;
-                        $config->save();
-                    } else {
-                        $fechaIngresoInicioQuery =  null;
-                        $fechaIngresoFinQuery =  null;
-                    }
-                } else {
-                    if (empty($fechaAceptacionInicioQuery) || is_null($fechaAceptacionInicioQuery || !$fechaAceptacionInicioQuery)) {
-                        $idRangoFechasIngresoQuery = $request->input('idRangoFechasIngresoQuery') ?
-                            $request->input('idRangoFechasIngresoQuery') :
-                            $config->id_rango_fecha_busqueda;
-
-                        // dd($idRangoFechasIngresoQuery);
-
-                        $rangoFechaIngreso = $this->regresaRangoFecha($idRangoFechasIngresoQuery);
-
-                        // dd($rangoFechaIngreso);
-
-                        $fechaIngresoInicioQuery = $rangoFechaIngreso[0];
-                        $fechaIngresoFinQuery = $rangoFechaIngreso[1];
-
-                        $config->id_rango_fecha_busqueda = $idRangoFechasIngresoQuery;
-                        $config->save();
-                    } else {
-                        $fechaIngresoInicioQuery =  null;
-                        $fechaIngresoFinQuery =  null;
-                    }
-                }
-
-                if (empty($fechaIngresoInicioQuery) || is_null($fechaIngresoInicioQuery)) {
-                    $rangoFechasAceptacionManual = filter_var($request->input('rangoFechasAceptacionManual'), FILTER_VALIDATE_BOOLEAN);
-
-                    if ($rangoFechasAceptacionManual) {
-                        $fechaAceptacionInicioQuery =  $request->input('fechaAceptacionInicioQuery');
-                        $fechaAceptacionFinQuery =  $request->input('fechaAceptacionFinQuery');
-                        $idRangoFechasAceptacionQuery = 99;
-                        $config->id_rango_fecha_busqueda = $idRangoFechasAceptacionQuery;
-                        $config->save();
-                    } else {
-                        $idRangoFechasAceptacionQuery = $request->input('idRangoFechasAceptacionQuery') ?
-                            $request->input('idRangoFechasAceptacionQuery') :
-                            $config->id_rango_fecha_busqueda;
-                        $rangoFechaAceptacion = $this->regresaRangoFecha($idRangoFechasAceptacionQuery);
-                        $fechaAceptacionInicioQuery = $rangoFechaAceptacion[0];
-                        $fechaAceptacionFinQuery = $rangoFechaAceptacion[1];
-                        $config->id_rango_fecha_busqueda = $idRangoFechasAceptacionQuery;
-                        $config->save();
-                    }
-                }
-            }
-        } else {
-            $fechaIngresoInicioQuery = Carbon::today()->toDateString();
-            $fechaIngresoFinQuery = Carbon::today()->toDateString();
-
-            $idRangoFechasIngresoQuery = 1;
-
-            $fechaAceptacionInicioQuery = Carbon::today()->toDateString();
-            $fechaAceptacionFinQuery = Carbon::today()->toDateString();
-
-            $idRangoFechasAceptacionQuery = 1;
-
-            ConfiguracionUsuario::create([
-                'id_user' => $idUsuario,
-                'id_rango_fecha_busqueda' => 1,
+            $request->merge([
+                'fechaIngresoInicioQuery' => $request->input('fechaIngresoInicioQuery') ?: $rangoFechaIngreso[0],
+                'fechaIngresoFinQuery' => $request->input('fechaIngresoFinQuery') ?: $rangoFechaIngreso[1],
             ]);
+        } else {
+            $fechaIngresoInicioQuery =  $request->input('fechaIngresoInicioQuery');
+            $fechaIngresoFinQuery =  $request->input('fechaIngresoFinQuery');
+            $fechaAceptacionInicioQuery = $request->input('fechaAceptacionInicioQuery');
+            $fechaAceptacionFinQuery =  $request->input('fechaAceptacionFinQuery');
         }
 
-        // dd($rangoFechasIngresoManual, $fechaIngresoInicioQuery, $fechaIngresoFinQuery);
+        $estatusQuery = $request->input('estatusQuery') ? $request->input('estatusQuery') : "todas";
+        $tipoApoyoQuery = $request->input('tipoApoyoQuery') ? $request->input('tipoApoyoQuery') : null;
+        $desdeSideBar = filter_var($request->input('desdeSideBar'), FILTER_VALIDATE_BOOLEAN);
+        $sortCriteriaQuery = $request->input('sortCriteriaQuery') ? $request->input('sortCriteriaQuery') : 'fecha_asc';
+        $page = (int) $request->input('page', 1);
+
+        if (!$paramsEmpty) {
+            if ($config) {
+                if ($request->boolean('desdeSideBar')) {
+
+                    // Llamamos directamente a tu método interno
+                    $datosRango = $this->obtenerDatosRangoFechasUsuario();
+
+                    $fechaIngresoInicioQuery = $datosRango['fechaIngresoInicio'];
+                    $fechaIngresoFinQuery = $datosRango['fechaIngresoFin'];
+                    $idRangoFechasIngresoQuery = $datosRango['idRangoFecha'];
+                } else {
+                    $rangoFechasIngresoManual = filter_var($request->input('rangoFechasIngresoManual'), FILTER_VALIDATE_BOOLEAN);
+
+                    if ($rangoFechasIngresoManual) {
+                        if (empty($fechaAceptacionInicioQuery) || is_null($fechaAceptacionInicioQuery) || !$fechaAceptacionInicioQuery) {
+                            $idRangoFechasIngresoQuery = 99;
+
+                            $config->id_rango_fecha_busqueda = $idRangoFechasIngresoQuery;
+                            $config->save();
+                        } else {
+                            $fechaIngresoInicioQuery =  null;
+                            $fechaIngresoFinQuery =  null;
+                        }
+                    } else {
+                        if (empty($fechaAceptacionInicioQuery) || is_null($fechaAceptacionInicioQuery || !$fechaAceptacionInicioQuery)) {
+                            $idRangoFechasIngresoQuery = $request->input('idRangoFechasIngresoQuery') ?
+                                $request->input('idRangoFechasIngresoQuery') :
+                                $config->id_rango_fecha_busqueda;
+
+                            $rangoFechaIngreso = $this->regresaRangoFecha($idRangoFechasIngresoQuery);
+
+                            $fechaIngresoInicioQuery = $rangoFechaIngreso[0];
+                            $fechaIngresoFinQuery = $rangoFechaIngreso[1];
+
+                            $config->id_rango_fecha_busqueda = $idRangoFechasIngresoQuery;
+                            $config->save();
+                        } else {
+                            $fechaIngresoInicioQuery =  null;
+                            $fechaIngresoFinQuery =  null;
+                        }
+                    }
+
+                    if (empty($fechaIngresoInicioQuery) || is_null($fechaIngresoInicioQuery)) {
+                        $rangoFechasAceptacionManual = filter_var($request->input('rangoFechasAceptacionManual'), FILTER_VALIDATE_BOOLEAN);
+
+                        if ($rangoFechasAceptacionManual) {
+                            $fechaAceptacionInicioQuery =  $request->input('fechaAceptacionInicioQuery');
+                            $fechaAceptacionFinQuery =  $request->input('fechaAceptacionFinQuery');
+                            $idRangoFechasAceptacionQuery = 99;
+                            $config->id_rango_fecha_busqueda = $idRangoFechasAceptacionQuery;
+                            $config->save();
+                        } else {
+                            $idRangoFechasAceptacionQuery = $request->input('idRangoFechasAceptacionQuery') ?
+                                $request->input('idRangoFechasAceptacionQuery') :
+                                $config->id_rango_fecha_busqueda;
+                            $rangoFechaAceptacion = $this->regresaRangoFecha($idRangoFechasAceptacionQuery);
+                            $fechaAceptacionInicioQuery = $rangoFechaAceptacion[0];
+                            $fechaAceptacionFinQuery = $rangoFechaAceptacion[1];
+                            $config->id_rango_fecha_busqueda = $idRangoFechasAceptacionQuery;
+                            $config->save();
+                        }
+                    }
+                }
+            } else {
+                $fechaIngresoInicioQuery = Carbon::today()->toDateString();
+                $fechaIngresoFinQuery = Carbon::today()->toDateString();
+
+                $idRangoFechasIngresoQuery = 1;
+
+                $fechaAceptacionInicioQuery = Carbon::today()->toDateString();
+                $fechaAceptacionFinQuery = Carbon::today()->toDateString();
+
+                $idRangoFechasAceptacionQuery = 1;
+
+                ConfiguracionUsuario::create([
+                    'id_user' => $idUsuario,
+                    'id_rango_fecha_busqueda' => 1,
+                ]);
+            }
+        }
+
+        // dd($fechaIngresoInicioQuery, $fechaIngresoFinQuery);
 
         // Obtener el ID del periodo actual
         $periodoId = SettingsHelper::get('periodo_actual');
@@ -498,42 +512,143 @@ class SolicitudController extends Controller
             $query->whereIn('id_area', $request->input('areasQuery'));
         }
 
-        $queryContadores = clone $query;
+        $localidadesQ = array_map('intval', array_filter((array) $request->input('localidadesQuery', [])));
 
-        $totalesEstatusQuery = [
-            'todas' => (clone $queryContadores)->count(),
+        if (!empty($localidadesQ)) {
+            $tipoLocalidad = in_array(
+                $request->input('tipoLocalidadQuery', $request->input('tipo_localidad')),
+                ['beneficiada', 'solicitante', 'ambas']
+            )
+                ? $request->input('tipoLocalidadQuery', $request->input('tipo_localidad'))
+                : 'beneficiada';
 
-            'enTramite' => (clone $queryContadores)
-                ->where('id_estatus', 1)
-                ->count(),
+            $query->where(function ($subQuery) use ($localidadesQ, $tipoLocalidad) {
+                if ($tipoLocalidad === 'beneficiada') {
+                    // Ajusta 'id_localidad_beneficiada' si tu FK en `solicitudes` tiene otro nombre
+                    $subQuery->whereIn('id_localidad_beneficiada', $localidadesQ);
+                } elseif ($tipoLocalidad === 'solicitante') {
+                    $subQuery->whereHas('solicitante', function ($q) use ($localidadesQ) {
+                        // Ajusta 'id_localidad' si tu FK en `solicitantes` tiene otro nombre
+                        $q->whereIn('id_localidad', $localidadesQ);
+                    });
+                } else {
+                    // 'ambas'
+                    $subQuery->whereIn('id_localidad_beneficiada', $localidadesQ)
+                        ->orWhereHas('solicitante', function ($q) use ($localidadesQ) {
+                            $q->whereIn('id_localidad', $localidadesQ);
+                        });
+                }
+            });
+        }
 
-            'aprobadas' => (clone $queryContadores)
-                ->where('id_estatus', 2)
-                ->count(),
+        // 1. Contadores de ESTATUS (respeta filtros base, no el estatus seleccionado)
+        $estatusFiltro = $request->input('estatusQuery');
+        $tieneEstatus = $request->filled('estatusQuery') && $estatusFiltro !== 'todas';
 
-            'apoyoEntregado' => (clone $queryContadores)
-                ->where('id_estatus', 3)
-                ->count(),
-
-            'canceladas' => (clone $queryContadores)
-                ->where('id_estatus', 4)
-                ->count(),
-        ];
-
-
-        if ($request->filled('estatusQuery') && $request->input('estatusQuery') !== 'todas') {
-
-            $idStatus = match ($request->input('estatusQuery')) {
+        $idStatus = $tieneEstatus
+            ? match ($estatusFiltro) {
                 'enTramite'      => 1,
                 'aprobadas'      => 2,
                 'apoyoEntregado' => 3,
                 'canceladas'     => 4,
                 default          => null,
-            };
-
-            if ($idStatus !== null) {
-                $query->where('id_estatus', $idStatus);
             }
+            : null;
+
+        $tieneTipoApoyo = $request->filled('tipoApoyoQuery')
+            && $request->input('tipoApoyoQuery') !== null
+            && $tipoApoyoQuery !== null;
+
+        // 1. Contadores de ESTATUS: respeta tipoApoyoQuery si está activo
+        $queryEstatus = clone $query;
+        if ($tieneTipoApoyo) {
+            $queryEstatus->where('id_tipo_apoyo', $tipoApoyoQuery);
+        }
+
+        // Base con fechas + localidad (y estatus si aplica) para comprobar disponibilidad del tipo de apoyo
+        $queryBaseTipoApoyo = clone $query;
+        if ($idStatus !== null) {
+            $queryBaseTipoApoyo->where('id_estatus', $idStatus);
+        }
+
+        $conteoTipoSeleccionado = match ((int) $tipoApoyoQuery) {
+            1 => (clone $queryBaseTipoApoyo)->where('id_tipo_apoyo', 1)->count(),
+            2 => (clone $queryBaseTipoApoyo)->where('id_tipo_apoyo', 2)->count(),
+            default => null,
+        };
+
+        // Si el tipo de apoyo seleccionado tiene 0 registros en este cruce, se limpia antes de calcular totales
+        if ($conteoTipoSeleccionado === 0) {
+            $tipoApoyoQuery = null;
+        }
+
+        $tieneTipoApoyo = $tipoApoyoQuery !== null && $tipoApoyoQuery !== '';
+
+        // 1. Contadores de ESTATUS: ya usa $tipoApoyoQuery actualizado (null si se limpió)
+        $queryEstatus = clone $query;
+        if ($tieneTipoApoyo) {
+            $queryEstatus->where('id_tipo_apoyo', $tipoApoyoQuery);
+        }
+
+        $totalesEstatusQuery = [
+            'todas'          => (clone $queryEstatus)->count(),
+            'enTramite'      => (clone $queryEstatus)->where('id_estatus', 1)->count(),
+            'aprobadas'      => (clone $queryEstatus)->where('id_estatus', 2)->count(),
+            'apoyoEntregado' => (clone $queryEstatus)->where('id_estatus', 3)->count(),
+            'canceladas'     => (clone $queryEstatus)->where('id_estatus', 4)->count(),
+        ];
+
+
+
+        $clavePorIdStatus = [
+            1 => 'enTramite',
+            2 => 'aprobadas',
+            3 => 'apoyoEntregado',
+            4 => 'canceladas',
+        ];
+
+        $claveActual = $clavePorIdStatus[(int) $idStatus] ?? null;
+
+        if ($claveActual !== null && ($totalesEstatusQuery[$claveActual] ?? 0) === 0) {
+            $idStatus = null;
+            $estatusFiltro = 'todas';
+            $estatusQuery = 'todas';
+            $tieneEstatus = false;
+        }
+
+        // 2. Contadores de TIPO DE APOYO: respeta estatusQuery si está activo
+        $queryTipoApoyo = clone $query;
+        if ($idStatus !== null) {
+            $queryTipoApoyo->where('id_estatus', $idStatus);
+        }
+
+        // 1. Revisa qué trae $query justo antes de clonar para $queryTipoApoyo
+
+        $totalesTipoApoyoQuery = [
+            'todas'    => (clone $queryTipoApoyo)->count(),
+            'efectivo' => (clone $queryTipoApoyo)->where('id_tipo_apoyo', 1)->count(),
+            'especie'  => (clone $queryTipoApoyo)->where('id_tipo_apoyo', 2)->count(),
+        ];
+
+        $clavePorTipoApoyo = [
+            1 => 'efectivo',
+            2 => 'especie',
+        ];
+
+        $claveTipoApoyo = $clavePorTipoApoyo[(int) $tipoApoyoQuery] ?? null;
+
+        if ($claveTipoApoyo !== null && ($totalesTipoApoyoQuery[$claveTipoApoyo] ?? 0) === 0) {
+            $tipoApoyoQuery = null;
+            $tieneTipoApoyo = false;
+        }
+
+        // 3. Consulta principal ($query): aplica ambos filtros
+        if ($idStatus !== null) {
+            $query->where('id_estatus', $idStatus);
+        }
+
+        if ($tieneTipoApoyo) {
+            $query->where('id_tipo_apoyo', $tipoApoyoQuery);
         }
 
         switch ($sortCriteriaQuery) {
@@ -573,6 +688,7 @@ class SolicitudController extends Controller
                 break;
         }
 
+
         // Paginación
         $solicitudes = $query->paginate(8);
 
@@ -585,14 +701,37 @@ class SolicitudController extends Controller
         // Log::info($fechaIngresoFinQuery);
         // Log::info((int) $idRangoFechasIngresoQuery);
 
-        //CHECKPOINT: Al actualizar el intervaloMS se cambia las fechas de filtro en SOLICITUDES
+        // $datosVista = [
+        //     'userAuth' => $userAuth,
+        //     'periodoActual' => $periodoActual,
+        //     'solicitudes' => $solicitudes,
+        //     'totalesEstatusQuery' => $totalesEstatusQuery,
+        //     'totalesTipoApoyoQuery' => $totalesTipoApoyoQuery,
+        //     'localidadesList' => $localidades,
+        //     'areasList' => Area::orderBy('nombre', 'asc')->get(),
+        //     'estatusList' => EstatusSolicitud::orderBy('id', 'asc')->get(),
+        //     'searchQuery' => $request->input('searchQuery'),
+        //     'fechaIngresoInicioQuery' => $fechaIngresoInicioQuery,
+        //     'fechaIngresoFinQuery' => $fechaIngresoFinQuery,
+        //     'rangoFechasIngresoManual' => $request->boolean('rangoFechasIngresoManual'),
+        //     'idRangoFechasIngresoQuery' => (int) $idRangoFechasIngresoQuery,
+        //     'estatusQuery' => $estatusQuery,
+        //     'tipoApoyoQuery' => $tipoApoyoQuery,
+        //     'areasQuery' => $request->input('areasQuery'),
+        //     'sortCriteriaQuery' => $request->input('sortCriteriaQuery'),
+        //     'totalSolicitudes' => $totalSolicitudes,
+        //     'desdeSideBar' => $desdeSideBar,
+        //     'page' => $page,
+        // ];
 
+        // dd($tipoApoyoQuery);
 
         return Inertia::render('Solicitudes/Index', [
             'userAuth' => $userAuth,
             'periodoActual' => $periodoActual,
             'solicitudes' => $solicitudes,
             'totalesEstatusQuery' => $totalesEstatusQuery,
+            'totalesTipoApoyoQuery' => $totalesTipoApoyoQuery,
             'localidadesList' => $localidades,
             'areasList' => Area::orderBy('nombre', 'asc')->get(),
             'estatusList' => EstatusSolicitud::orderBy('id', 'asc')->get(),
@@ -602,6 +741,7 @@ class SolicitudController extends Controller
             'rangoFechasIngresoManual' => $request->boolean('rangoFechasIngresoManual'),
             'idRangoFechasIngresoQuery' => (int) $idRangoFechasIngresoQuery,
             'estatusQuery' => $estatusQuery,
+            'tipoApoyoQuery' => $tipoApoyoQuery,
             'areasQuery' => $request->input('areasQuery'),
             'sortCriteriaQuery' => $request->input('sortCriteriaQuery'),
             'totalSolicitudes' => $totalSolicitudes,

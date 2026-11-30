@@ -1,7 +1,7 @@
 
 
 <script setup>
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import { router } from '@inertiajs/vue3'; // O import axios from 'axios';
 import Swal from 'sweetalert2';
 
@@ -32,6 +32,21 @@ const props = defineProps({
   periodoActual: Object,
   idTipoApoyo: [String, Number]
 });
+
+const normalizarTipoApoyo = (valor) => {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const numero = Number(valor);
+  return Number.isNaN(numero) ? valor : numero;
+};
+
+const tipoApoyoSeleccionado = ref(normalizarTipoApoyo(props.idTipoApoyo));
+
+watch(
+  () => props.idTipoApoyo,
+  (nuevoValor) => {
+    tipoApoyoSeleccionado.value = normalizarTipoApoyo(nuevoValor);
+  }
+);
 
 
 const rangoFechasQuery = ref(
@@ -303,28 +318,6 @@ const shortcuts = computed(() => {
     return true;
     };
 
-    // Función de normalización
-    // const normalizarRangoMensual = () => {
-    // if (!rangoFechasQuery.value || rangoFechasQuery.value.length < 2) return;
-
-    // const [inicioStr, finStr] = rangoFechasQuery.value;
-    
-    // const fechaInicio = new Date(inicioStr + 'T00:00:00');
-    // const fechaFin = new Date(finStr + 'T00:00:00');
-
-    // const primerDiaMes = new Date(fechaInicio.getFullYear(), fechaInicio.getMonth(), 1);
-    // const ultimoDiaMes = new Date(fechaFin.getFullYear(), fechaFin.getMonth() + 1, 0);
-
-    // const formatDate = (date) => {
-    //     const y = date.getFullYear();
-    //     const m = String(date.getMonth() + 1).padStart(2, '0');
-    //     const d = String(date.getDate()).padStart(2, '0');
-    //     return `${y}-${m}-${d}`;
-    // };
-
-    // rangoFechasQuery.value = [formatDate(primerDiaMes), formatDate(ultimoDiaMes)];
-    // };
-
     const alCambiarFecha = (val) => {
         // 1. Extraemos las fechas del arreglo que emite el el-date-picker (val)
         if (val && val.length === 2) {
@@ -352,7 +345,9 @@ const fetchDataBackend = () => {
     // dates: rangoFechasQuery.value,
     fechaInicioQuery: rangoFechasQuery.value ? rangoFechasQuery.value[0] : null,
     fechaFinQuery: rangoFechasQuery.value ? rangoFechasQuery.value[1] : null,
-    idTipoApoyo: tipoApoyoSeleccionado.value ? tipoApoyoSeleccionado.value : null
+    idTipoApoyo: tipoApoyoSeleccionado.value ? tipoApoyoSeleccionado.value : null,
+    incluirLocalidadesSinMonto: incluirLocalidadesSinMonto.value,
+    incluirAreasSinMonto: incluirAreasSinMonto.value,
   };
 
   router.get(route('estadisticas'), payload, {
@@ -382,7 +377,23 @@ onMounted(() => {
   ocultarInitialLoader();
 });
 
-const tipoApoyoSeleccionado = ref(null)
+// const tipoApoyoSeleccionado = ref(props.idTipoApoyo)
+const incluirLocalidadesSinMonto = ref(false)
+
+const manejarCambioLocalidadesSinMonto = (valor) => {
+  incluirLocalidadesSinMonto.value = Boolean(valor);
+  // Si quieres que al mover el switch se recarguen de inmediato los datos con el nuevo valor:
+  fetchDataBackend();
+};
+
+const incluirAreasSinMonto = ref(false)
+
+const manejarCambioAreasSinMonto = (valor) => {
+  incluirAreasSinMonto.value = Boolean(valor);
+  // Si quieres que al mover el switch se recarguen de inmediato los datos con el nuevo valor:
+  fetchDataBackend();
+};
+
 const emit = defineEmits(['change'])
 
 const seleccionar = (valor) => {
@@ -479,13 +490,13 @@ const seleccionar = (valor) => {
           Tipo de apoyo
         </label>
         <!-- Contenedor principal -->
-        <div class="flex flex-col sm:flex-row w-full sm:w-fit p-1 bg-gray-50 dark:bg-gray-800 border border-gray-300/80 dark:border-gray-700/80 rounded-2xl gap-1">
+        <div class="flex flex-col sm:flex-row w-full sm:w-fit p-0 bg-gray-50 dark:bg-gray-800 border border-gray-300/80 dark:border-gray-700/80 rounded-2xl gap-1">
           <!-- Botón: Todos -->
           <button
             type="button"
             @click="seleccionar(null)"
             :class="[
-              'flex w-full sm:w-auto sm:flex-none items-center justify-center gap-2 px-3 py-1 rounded-full transition-all duration-200 ease-out',
+              'flex w-full sm:w-auto sm:flex-none items-center justify-center gap-2 px-3 py-2 rounded-2xl transition-all duration-200 ease-out',
               'cursor-pointer select-none group whitespace-nowrap',
               'active:scale-[0.97]',
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8f0030]/40 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-800',
@@ -548,7 +559,7 @@ const seleccionar = (valor) => {
             type="button"
             @click="seleccionar(2)"
             :class="[
-              'flex w-full sm:w-auto sm:flex-none items-center justify-center gap-2 px-3 py-1 rounded-full transition-all duration-200 ease-out',
+              'flex w-full sm:w-auto sm:flex-none items-center justify-center gap-2 px-3 py-1 rounded-2xl transition-all duration-200 ease-out',
               'cursor-pointer select-none group whitespace-nowrap',
               'active:scale-[0.97]',
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8f0030]/40 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-800',
@@ -625,6 +636,8 @@ const seleccionar = (valor) => {
             :kpisRecursosPublicos="kpisRecursosPublicos"
             :idTipoApoyo="tipoApoyoSeleccionado"
             :cargando="cargando"
+            @update:incluirLocalidadesSinMonto="manejarCambioLocalidadesSinMonto"
+            @update:incluirAreasSinMonto="manejarCambioAreasSinMonto"
           />
           <!-- 2. Espacios reservados para las demás estadísticas -->
           <div v-else class="bg-white dark:bg-gray-800 p-12 text-center rounded-xl border border-gray-200 dark:border-gray-700 text-gray-400 text-xs">
